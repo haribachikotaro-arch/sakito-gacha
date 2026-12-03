@@ -12,14 +12,20 @@
     "node": ">=20.9.0"
   },
   "dependencies": {
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
+    "@types/matter-js": "^0.20.2",
+    "matter-js": "^0.20.0",
     "next": "16.4.6",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "three": "^0.187.0"
   },
   "devDependencies": {
-    "typescript": "7.0.2",
     "@types/node": "^24",
     "@types/react": "^19",
-    "@types/react-dom": "^19"
+    "@types/react-dom": "^19",
+    "playwright": "^1.65.1",
+    "typescript": "7.0.2"
   }
 }

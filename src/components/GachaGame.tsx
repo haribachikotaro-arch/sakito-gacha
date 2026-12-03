@@ -4,6 +4,7 @@
 
 import { useEffect } from "react";
 import { initializeGacha } from "@/lib/gacha/controller";
+import { CoinFlightScene } from "@/components/CoinFlightScene";
 
 // Animation frames stay inside the controller; React renders the unchanged scene once.
 export function GachaGame() {
@@ -11,6 +12,7 @@ export function GachaGame() {
 
   return (
     <>
+      <CoinFlightScene />
       <header className="header">
           <a className="wordmark" href="./" aria-label="SAKITO ガチャ">SAKITO<span>ガチャ</span></a>
           <div className="header-tools">
@@ -44,30 +46,16 @@ export function GachaGame() {
               <div className="cabinet">
                 <div className="cabinet-top" aria-hidden="true"></div>
                 <i className="screw screw-left" aria-hidden="true"></i><i className="screw screw-right" aria-hidden="true"></i>
-                <button type="button" className="coin-slot" id="coinSlot" aria-label="レバー上のコイン投入口。キーボードではEnterでコインを投げる">
-                  <span className="slot-slit" aria-hidden="true"></span>
-                </button>
+
                 <div className="handle-mount">
-                  <svg className="turn-guide" viewBox="0 0 140 140" aria-hidden="true">
-                    <circle className="turn-track" cx="70" cy="70" r="65"/>
-                    <circle className="turn-progress" id="turnProgress" cx="70" cy="70" r="65" pathLength="1"/>
-                  </svg>
-                  <button type="button" className="handle" id="handle" disabled aria-label="コイン投入後にレバーが自動で2回転します">
+                  <button type="button" className="handle" id="handle" disabled aria-label="コイン投入後にレバーが自動で回転します">
                     <span className="handle-dial" aria-hidden="true"><span className="handle-grip"></span><span className="handle-pin"></span></span>
                   </button>
-                  <svg className="crank-arrow" viewBox="0 0 200 200" aria-hidden="true">
-                    <defs>
-                      <linearGradient id="crankBrass" x1="0" y1="0" x2="200" y2="0" gradientUnits="userSpaceOnUse">
-                        <stop offset="0" stopColor="#a4824b"/><stop offset=".32" stopColor="#d8b777"/>
-                        <stop offset=".52" stopColor="#fff0bf"/><stop offset=".72" stopColor="#d3ae69"/><stop offset="1" stopColor="#9b7841"/>
-                      </linearGradient>
-                    </defs>
-                    <circle className="crank-hit-area" cx="100" cy="100" r="98"/>
-                    <path className="crank-arrow-outline" d="M38 153 A82 82 0 1 1 180 82"/>
-                    <path className="crank-arrow-color" d="M38 153 A82 82 0 1 1 180 82"/>
-                    <path className="crank-arrow-head-outline" d="M167 85 L187 108 L194 79 Z"/>
-                    <path className="crank-arrow-head" d="M167 85 L187 108 L194 79 Z"/>
-                  </svg>
+                  <button type="button" className="coin-slot" id="coinSlot" aria-label="レバー上端のアーチ型コイン投入口。キーボードではEnterでコインを投げる">
+                    <span className="slot-hood" aria-hidden="true"></span>
+                    <span className="slot-lip" aria-hidden="true"></span>
+                    <span className="slot-slit" aria-hidden="true"></span>
+                  </button>
                 </div>
                 <div className="outlet-frame" aria-hidden="true">
                   <div className="outlet" id="outlet"><span className="outlet-flap" id="outletFlap"></span></div>
@@ -79,6 +67,12 @@ export function GachaGame() {
             </div>
           </div>
           <div className="play-controls">
+            <ol className="flow-steps" id="flowSteps" aria-label="ガチャの進行">
+              <li data-step="coin">コイン</li>
+              <li data-step="insert">投入</li>
+              <li data-step="turn">回転</li>
+              <li data-step="eject">排出</li>
+            </ol>
             <p className="status" id="statusText" role="status" aria-live="polite"> </p>
             <button className="coin-action" id="coinButton" type="button"><span className="small-coin" aria-hidden="true">S</span><span id="coinButtonLabel">コインを使う</span><span className="button-cost">10 pt</span></button>
             <button className="cancel-action" id="cancelCoinButton" type="button" hidden>やめる</button>
@@ -119,8 +113,8 @@ export function GachaGame() {
             <div className="revealed-ticket" id="revealedTicket"><span id="revealName"></span></div>
           </div>
           <p className="reveal-word" id="revealWord" aria-hidden="true"></p>
-          <button className="skip-action" id="skipButton" type="button">スキップ</button>
         </div>
+        <button className="skip-action" id="skipButton" type="button" hidden>演出をスキップ</button>
       
         <dialog className="result-dialog" id="resultDialog" aria-labelledby="resultTitle">
           <button className="dialog-close" id="closeResultButton" aria-label="結果を閉じる" type="button">×</button>
@@ -130,7 +124,7 @@ export function GachaGame() {
             <p className="ticket-store" id="resultStore"></p>
             <p className="ticket-expiry" id="resultExpiry"></p>
           </div>
-          <div className="result-actions"><button type="button" className="main-action" id="againButton">もう一回 <span>10 pt</span></button></div>
+          <div className="result-actions"><button type="button" className="collection-action" id="resultCollectionButton" hidden>チケットを見る</button><button type="button" className="main-action" id="againButton">もう一回 <span>10 pt</span></button></div>
         </dialog>
       
         <dialog className="collection-dialog" id="collectionDialog" aria-labelledby="collectionTitle">

@@ -14,6 +14,7 @@ export const viewport: Viewport = {
   themeColor: "#efede5",
 };
 
+
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="ja">

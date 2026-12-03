@@ -4,19 +4,20 @@ import type { CapsuleColor } from "./types";
 const WIDTH = 240;
 const HEIGHT = 270;
 const STEP = 1 / 60;
+const CAPSULE_COUNT = 18;
 const COLORS: Array<{ name: CapsuleColor; value: string }> = [
-  { name: "gold", value: "#d9aa42" },
-  { name: "black", value: "#20b79e" },
-  { name: "black", value: "#ef6475" },
-  { name: "black", value: "#4c9dde" },
-  { name: "black", value: "#9b72d7" },
-  { name: "black", value: "#70bb55" },
-  { name: "black", value: "#e99b43" },
-  { name: "black", value: "#e66eae" },
-  { name: "black", value: "#46b8cf" },
-  { name: "black", value: "#ddc34a" },
-  { name: "black", value: "#7d8fe1" },
-  { name: "gray", value: "#a8afb0" }
+  { name: "gold", value: "#f2c552" },
+  { name: "black", value: "#22b99d" },
+  { name: "black", value: "#ee6f79" },
+  { name: "black", value: "#4b9fe8" },
+  { name: "black", value: "#a56de2" },
+  { name: "black", value: "#72b95a" },
+  { name: "black", value: "#f09945" },
+  { name: "black", value: "#e665ad" },
+  { name: "black", value: "#42bdd4" },
+  { name: "black", value: "#e4c94f" },
+  { name: "black", value: "#6f83e8" },
+  { name: "gray", value: "#b8c0c0" }
 ];
 
 function rgb(hex: string) {
@@ -42,6 +43,7 @@ export class CapsulePile {
   readonly canvas: HTMLCanvasElement;
   private readonly context: CanvasRenderingContext2D;
   private balls: CapsuleBall[];
+  private selectedBall: CapsuleBall | null;
   private mixing: boolean;
   private destroyed: boolean;
   private frame: number;
@@ -63,6 +65,7 @@ export class CapsulePile {
     if (!context) throw new Error("Canvas 2D is unavailable");
     this.context = context;
     this.balls = [];
+    this.selectedBall = null;
     this.mixing = false;
     this.destroyed = false;
     this.frame = 0;
@@ -79,7 +82,7 @@ export class CapsulePile {
     this.tick = this.tick.bind(this);
     this.resize = this.resize.bind(this);
 
-    for (let index = 0; index < 12; index += 1) {
+    for (let index = 0; index < CAPSULE_COUNT; index += 1) {
       this.balls.push(this.createBall(index, false));
     }
     // Simulate before first paint: the first frame is a supported pile.
@@ -98,9 +101,18 @@ export class CapsulePile {
       ? matchingColors[Math.floor(Math.random() * matchingColors.length)]
       : COLORS[index % COLORS.length];
     const radius = 26.5 + (index % 3) * 1.3;
+    const columns = 5;
+    const row = Math.floor(index / columns);
+    const column = index % columns;
+    const stagger = row % 2 ? 13 : -4;
     return {
-      x: fromTop ? radius + Math.random() * (WIDTH - radius * 2) : 29 + (index % 4) * 60,
-      y: fromTop ? radius + Math.random() * 24 : 35 + Math.floor(index / 4) * 58,
+      x: fromTop
+        ? radius + Math.random() * (WIDTH - radius * 2)
+        : Math.max(radius, Math.min(WIDTH - radius,
+          28 + column * 45 + stagger + (Math.random() - .5) * 22)),
+      y: fromTop
+        ? radius + Math.random() * 24
+        : 30 + row * 47 + (Math.random() - .5) * 24,
       r: radius,
       vx: fromTop ? (Math.random() - .5) * 25 : (Math.random() - .5) * 12,
       vy: 0,
@@ -186,16 +198,34 @@ export class CapsulePile {
     return fallbackIndex;
   }
 
-  peekNextColor(): CapsuleColor {
+  selectNext(color?: CapsuleColor): CapsuleColor {
     if (!this.balls.length) return "gray";
-    return this.balls[this.bestBallIndex()].colorName;
+    const candidates = color ? this.balls.filter(ball => ball.colorName === color) : this.balls;
+    const pool = candidates.length ? candidates : this.balls;
+    this.selectedBall = pool[Math.floor(Math.random() * pool.length)];
+    return this.selectedBall.colorName;
+  }
+
+  randomColor(): CapsuleColor {
+    if (!this.balls.length) return "gray";
+    return this.balls[Math.floor(Math.random() * this.balls.length)]?.colorName ?? "gray";
+  }
+
+  selectedPaint(): string | null {
+    return this.selectedBall?.color ?? null;
+  }
+
+  clearSelection() {
+    this.selectedBall = null;
   }
 
   take(color?: CapsuleColor) {
     if (this.destroyed || !this.balls.length) return color ?? "gray";
-    // The matching colored capsule is swallowed by the hidden mechanism.
-    const bestIndex = this.bestBallIndex(color);
+    if (color && this.selectedBall?.colorName !== color) this.selectNext(color);
+    const selectedIndex = this.selectedBall ? this.balls.indexOf(this.selectedBall) : -1;
+    const bestIndex = selectedIndex >= 0 ? selectedIndex : this.bestBallIndex(color);
     const [ball] = this.balls.splice(bestIndex, 1);
+    this.selectedBall = null;
     this.resting = false;
     this.driveSettling = -1;
     this.settlePath = null;
@@ -206,10 +236,11 @@ export class CapsulePile {
 
   refill(color?: CapsuleColor) {
     if (this.destroyed) return;
+    this.selectedBall = null;
     this.resting = false;
     this.driveSettling = -1;
     this.settlePath = null;
-    while (this.balls.length < 12) {
+    while (this.balls.length < CAPSULE_COUNT) {
       const index = Math.floor(Math.random() * COLORS.length);
       this.balls.push(this.createBall(index, true, color));
     }
@@ -347,7 +378,7 @@ export class CapsulePile {
 
           const relative = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
           if (relative < 0) {
-            const bounce = 0;
+            const bounce = this.mixing ? .025 : 0;
             const impulse = -(1 + bounce) * relative;
             a.vx -= impulse * nx * aShare;
             a.vy -= impulse * ny * aShare;
@@ -490,8 +521,8 @@ export class CapsulePile {
     ctx.restore();
 
     const base = ctx.createLinearGradient(-r, 0, r, r);
-    base.addColorStop(0, ball.colorName === "black" ? shade(ball.color, .48) : tint(ball.color, .22));
-    base.addColorStop(.58, ball.colorName === "black" ? shade(ball.color, .7) : ball.color);
+    base.addColorStop(0, tint(ball.color, .22));
+    base.addColorStop(.58, ball.color);
     base.addColorStop(1, "#3b5449");
     ctx.fillStyle = base;
     ctx.fillRect(-r, 0, r * 2, r);
@@ -521,6 +552,7 @@ export class CapsulePile {
     ctx.arc(0, 0, r - .4, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
+
   }
 
   destroy() {

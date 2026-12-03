@@ -20,6 +20,9 @@ export interface CoinPointer {
   startY: number;
   originX: number;
   originY: number;
+  lastX: number;
+  lastY: number;
+  offsetDy: number;
   armed: boolean;
   maxDy: number;
 }
@@ -41,7 +44,6 @@ export interface GachaState {
   animations: Set<Animation>;
   request: AbortController | null;
   returnFocus: HTMLElement | null;
-  lastTick: number;
   coinX: number;
   coinY: number;
   claimed: boolean;

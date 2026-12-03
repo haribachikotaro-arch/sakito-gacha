@@ -1,0 +1,47 @@
+import { chromium } from "playwright";
+import fs from "node:fs/promises";
+
+const base = process.env.GACHA_URL ?? "http://127.0.0.1:4173/";
+const output = "references/analysis/comparison";
+await fs.mkdir(output, { recursive: true });
+const browser = await chromium.launch({ headless: true });
+const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 });
+const errors = [];
+page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });
+page.on("pageerror", error => errors.push(error.message));
+
+await page.goto(base, { waitUntil: "networkidle" });
+await page.reload({ waitUntil: "networkidle" });
+await page.screenshot({ path: `${output}/playwright-initial.png`, fullPage: true });
+await page.locator("#coinButton").waitFor({ state: "visible" });
+await page.locator("#coinButton").click();
+await page.waitForTimeout(420);
+await page.screenshot({ path: `${output}/playwright-gray-charge.png`, fullPage: true });
+await page.waitForFunction(() => document.body.dataset.phase === "coin", null, { timeout: 10000 });
+await page.screenshot({ path: `${output}/playwright-coin.png`, fullPage: true });
+
+const coin = page.locator("#coinToken");
+const box = await coin.boundingBox();
+if (!box) throw new Error("coin token did not become visible");
+const startX = box.x + box.width / 2;
+const startY = box.y + box.height / 2;
+const pullDistance = Number(await page.locator("#pullArrow").getAttribute("data-distance")) || 100;
+await page.mouse.move(startX, startY);
+await page.mouse.down();
+await page.mouse.move(startX, startY + 45, { steps: 5 });
+await page.screenshot({ path: `${output}/playwright-dragging.png`, fullPage: true });
+await page.mouse.move(startX, startY + pullDistance + 8, { steps: 12 });
+await page.screenshot({ path: `${output}/playwright-armed.png`, fullPage: true });
+await page.mouse.up();
+await page.waitForTimeout(300);
+await page.screenshot({ path: `${output}/playwright-flight-300ms.png`, fullPage: true });
+await page.waitForTimeout(700);
+await page.screenshot({ path: `${output}/playwright-flight-1000ms.png`, fullPage: true });
+await page.waitForTimeout(900);
+await page.screenshot({ path: `${output}/playwright-flight-1900ms.png`, fullPage: true });
+await page.waitForFunction(() => document.body.dataset.phase !== "coin" && document.body.dataset.phase !== "prethrow", null, { timeout: 6000 });
+await page.screenshot({ path: `${output}/playwright-after-insert.png`, fullPage: true });
+await page.waitForTimeout(9000);
+await page.screenshot({ path: `${output}/playwright-after-eject.png`, fullPage: true });
+await fs.writeFile(`${output}/playwright-console-errors.json`, JSON.stringify(errors, null, 2));
+await browser.close();

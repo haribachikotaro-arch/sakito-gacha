@@ -1,0 +1,40 @@
+﻿{
+  "analyzedAt": "2026-11-29",
+  "tools": {
+    "ffmpeg": false,
+    "ffprobe": false,
+    "fallback": "VLC 3.0.23 scene filter",
+    "visualInspection": true
+  },
+  "videos": [
+    {
+      "file": "references/コイン投げ.mp4",
+      "width": 1920,
+      "height": 1088,
+      "videoDurationSec": 13.9,
+      "audioDurationSec": 13.932958,
+      "frameRate": 30,
+      "videoFrames": 417,
+      "visibleContentBBoxApprox": {"left": 654, "top": 0, "right": 1265, "bottom": 991},
+      "notes": "中央の縦長ゲーム画面と上下の編集テロップを含む。提示ファイルではコイン投入の連続軌道は確認できず、開始時に円形コインが中央に表示され、その後消える/別状態へ遷移する編集済み映像。"
+    },
+    {
+      "file": "references/動画プロジェクト.mp4",
+      "width": 1920,
+      "height": 1088,
+      "videoDurationSec": 25.6,
+      "audioDurationSec": 25.637395,
+      "frameRate": 30,
+      "videoFrames": 768,
+      "visibleContentBBoxApprox": {"left": 656, "top": 0, "right": 1263, "bottom": 987},
+      "gameViewportApprox": {"left": 661, "top": 388, "right": 1263, "bottom": 758},
+      "notes": "上部赤テロップ、中央のゲーム映像、下部黄色テロップを含む。コインは中央の円形部で確認でき、収束エフェクト、白フラッシュ、金色コイン、開裂演出が連続する。投げ始めから投入口内部へ入る過程は画面上で完全には確認できない。"
+    }
+  ],
+  "frameExtraction": {
+    "regular": "VLC scene-ratio=15で約0.5秒間隔相当のフレームを抽出",
+    "dense": "VLC scene-ratio=1で重要区間を抽出。Sceneフィルタのため出力フレーム数と元フレーム番号は完全一致とみなさない",
+    "directories": ["references/frames/coin-toss", "references/frames/coin-insertion"],
+    "contactSheet": "references/analysis/reference-contact-sheet.png"
+  }
+}

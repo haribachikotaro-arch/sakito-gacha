@@ -82,7 +82,8 @@ function Coin({ scene, onDone }: { scene: SceneState; onDone: () => void }) {
       ref.current.position.copy(p);
       ref.current.rotation.set(Math.PI / 2, 0, 0);
       ref.current.scale.setScalar(1);
-      const gray = new THREE.Color("#c7cdd0");
+      // Neutral silver like the reference coin, with only a subtle cool tint.
+      const gray = new THREE.Color("#c7c9c7");
       const gold = new THREE.Color("#dcae4e");
       const colorProgress = scene.charged ? 1 : THREE.MathUtils.smoothstep(
           performance.now() - appearanceStarted.current,
@@ -111,17 +112,21 @@ function Coin({ scene, onDone }: { scene: SceneState; onDone: () => void }) {
     const insertionProgress = THREE.MathUtils.smoothstep(ease, 0.78, 1);
     const insertionStartY = flight.target.top - flight.start.width * 0.42;
     const insertionEndY = flight.target.bottom + flight.start.width * 0.32;
+    // Keep the coin on the machine's center axis while it approaches the slot.
+    // The reference motion is a straight vertical throw with a high apex.
+    const machine = document.querySelector<HTMLElement>("#machine")?.getBoundingClientRect();
+    const axisX = machine ? machine.left + machine.width / 2 : flight.target.left + flight.target.width / 2;
     const insertionRect = new DOMRect(
-      flight.target.left,
+      axisX - flight.target.width / 2,
       THREE.MathUtils.lerp(insertionStartY, insertionEndY, insertionProgress),
       flight.target.width,
       flight.target.height,
     );
     const b = world(insertionRect, THREE.MathUtils.lerp(0.1, -0.55, insertionProgress));
-    const glass = document.querySelector<HTMLElement>("#glassCase")?.getBoundingClientRect();
-    const apexScreen = glass
-      ? new DOMRect(flight.target.left + flight.target.width / 2 - 1, glass.top + glass.height * .08, 2, 2)
-      : new DOMRect(flight.target.left + flight.target.width / 2, Math.max(24, flight.target.top - innerHeight * .28), 2, 2);
+    const roof = document.querySelector<HTMLElement>(".case-roof")?.getBoundingClientRect();
+    const apexScreen = roof
+      ? new DOMRect(axisX - 1, Math.max(18, roof.top + roof.height * .12), 2, 2)
+      : new DOMRect(axisX, Math.max(18, flight.target.top - innerHeight * .42), 2, 2);
     const apex = world(apexScreen, 0.32);
     const u = ease;
     const p = new THREE.Vector3()
@@ -143,7 +148,9 @@ function Coin({ scene, onDone }: { scene: SceneState; onDone: () => void }) {
         occluder.current.quaternion.copy(parent.quaternion).invert();
       }
       occluder.current.scale.set(Math.max(0.08, left.distanceTo(right)), Math.max(0.035, flight.target.height / flight.target.width * left.distanceTo(right)), 1);
-      occluder.current.visible = false;
+      // The slot plane writes depth while the coin crosses it. This produces
+      // a gradual physical hide from the lower edge instead of an abrupt fade.
+      occluder.current.visible = insertionProgress > 0.02;
     }
     // The slot itself masks the coin while it enters. Keep the coin opaque
     // until the last few frames so it does not look like it shrinks away.
@@ -161,8 +168,11 @@ function Coin({ scene, onDone }: { scene: SceneState; onDone: () => void }) {
   });
   return <mesh ref={ref}>
     <cylinderGeometry args={[settings.radius, settings.radius, settings.thickness, 96, 4, false]} />
-    <meshPhysicalMaterial ref={material => { if (material) chargeShader(material); }} color="#c7cdd0" metalness={0.86} roughness={0.28} clearcoat={0.72} clearcoatRoughness={0.16} emissive="#596064" emissiveIntensity={0.12} />
-    <CoinDecoration color="#c7cdd0" />
+    <meshPhysicalMaterial ref={material => { if (material) chargeShader(material); }} color="#c7c9c7" metalness={0.86} roughness={0.28} clearcoat={0.72} clearcoatRoughness={0.16} emissive="#5f625d" emissiveIntensity={0.1} />
+    <CoinDecoration color="#c7c9c7" />
+    <group rotation={[Math.PI, 0, 0]}>
+      <CoinDecoration color="#c7c9c7" />
+    </group>
     <mesh ref={occluder} visible={false} renderOrder={2}>
       <planeGeometry args={[1, 1]} />
       <meshBasicMaterial color="#183526" transparent opacity={0} depthWrite depthTest />

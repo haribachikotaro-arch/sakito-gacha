@@ -275,8 +275,8 @@ export function initializeGacha(): () => void {
     const slot = ui.coinSlot.getBoundingClientRect();
     const radius = ui.coinToken.offsetWidth / 2;
     return {
-      x: machine.left + machine.width / 2,
-      y: slot.top - radius * 0.86
+      x: machine.left + machine.width / 2+10,
+      y: slot.top - radius * 3.0
     };
   }
   function coinTransform(scale = 1, turn = 0, tilt = 0, pitch = 0, perspective = 900) {
@@ -325,9 +325,14 @@ export function initializeGacha(): () => void {
       canvas.width = width;
       canvas.height = height;
     }
-    const center = coinCenter();
-    const centerX = center.x, centerY = center.y;
-    const reach = Math.hypot(innerWidth, innerHeight) * .72;
+    // Follow the rendered coin itself so the convergence core cannot drift
+    // when CSS transforms, responsive layout, or the WebGL projection change.
+    const coinRect = ui.coinToken.getBoundingClientRect();
+    const centerX = coinRect.left + coinRect.width / 2;
+    const centerY = coinRect.top + coinRect.height / 2;
+    // Keep the convergence local to the coin instead of drawing a full-screen
+    // circular guide over the machine.
+    const reach = Math.min(Math.hypot(innerWidth, innerHeight) * .42, 360);
     const time = progress * Math.PI * 8;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.clearRect(0, 0, innerWidth, innerHeight);
@@ -465,15 +470,25 @@ export function initializeGacha(): () => void {
   }
   function layoutCoinGuide() {
     const center = coinCenter(), radius = ui.coinToken.offsetWidth / 2;
-    // The tip is the final position of the coin's bottom edge, 24px above the viewport.
-    state.coinPullDistance = Math.max(24, Math.floor(innerHeight - radius - 24 - center.y));
+    // Keep the pull gesture comfortably inside the viewport and above the
+    // action controls. The previous viewport-only calculation let the coin
+    // travel far below the visible machine on tall screens.
+    const controls = document.querySelector<HTMLElement>(".play-controls")?.getBoundingClientRect();
+    const safeBottom = Math.min(
+      innerHeight - radius - 20,
+      (controls?.top ?? innerHeight - 24) - radius - 18,
+    );
+    const available = Math.max(48, safeBottom - center.y);
+    state.coinPullDistance = Math.max(48, Math.min(210, Math.floor(available)));
     layoutPullArrow(ui.coinGesture.classList.contains("armed"));
     ui.gestureLabel.style.top = Math.max(68, center.y - radius - 67) + "px";
   }
   function layoutPullArrow(armed: boolean) {
     const center = coinCenter(), radius = ui.coinToken.offsetWidth / 2;
     const bottom = ui.coinToken.getBoundingClientRect().top - 6;
-    const length = armed ? Math.max(32,bottom-center.y) : Math.max(20,state.coinPullDistance-4);
+    const length = armed
+      ? Math.max(32, Math.min(150, bottom - center.y))
+      : Math.max(48, Math.min(150, state.coinPullDistance - 4));
     const top = armed ? bottom-length : center.y+radius+4;
     ui.pullArrow.setAttribute("viewBox","0 0 64 "+length);
     Object.assign(ui.pullArrow.style,{height:length+"px",left:center.x-32+"px",top:top+"px"});

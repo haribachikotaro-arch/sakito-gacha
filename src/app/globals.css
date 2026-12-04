@@ -1039,7 +1039,7 @@ body[data-phase=throwing] .coin-spotlight {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: min(150vmin, 1120px);
+  width: min(100vmin, 720px);
   aspect-ratio: 1;
   border-radius: 50%;
   opacity: 0;
@@ -1048,7 +1048,7 @@ body[data-phase=throwing] .coin-spotlight {
 }
 .coin-energy::after {
   content: ""; position: absolute; left: 50%; top: 50%;
-  width: min(150vmin, 1120px); aspect-ratio: 1; border-radius: 50%;
+  width: min(100vmin, 720px); aspect-ratio: 1; border-radius: 50%;
   opacity: 0; pointer-events: none;
 }
 .coin-energy.bursting::before {

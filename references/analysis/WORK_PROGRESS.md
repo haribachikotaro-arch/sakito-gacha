@@ -38,3 +38,7 @@
 - R3F�R�C����S�ASAKITO�A���S�~�A�O��64���݁A���݂̂������������ǉ��B
 - ��D�F�𖾂邢��F�֒������A�S�����𓯂��ގ���ԂɎQ���������B
 - �^�`�F�b�N�����B���u���E�U�ʂ����؂͂��̎��_�Ŗ����{�B
+
+## 2026-12-04 — ロゴの高さへの投げ上げと上端からの投入
+- CoinFlightScene.tsx、controller.ts、globals.css を変更。ロゴ中央を軌道の頂点に、スリット中央を遮蔽境界に使用。飛行開始時刻を最初の飛行フレームで設定。ガイドはコインの後ろに配置。
+- Playwright / Chromium、1280×900 のマウスドラッグで確認。comparison/logo-apex.png、slot-halfway.png、slot-complete.png に記録。833ms・1680ms は throwing、1870ms は turning。型チェックと git diff --check 成功。実機タッチは未検証。

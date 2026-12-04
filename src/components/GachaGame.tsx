@@ -14,12 +14,14 @@ export function GachaGame() {
     <>
       <CoinFlightScene />
       <header className="header">
-          <a className="wordmark" href="./" aria-label="SAKITO ガチャ">SAKITO<span>ガチャ</span></a>
+          <div className="header-status">
+            <a className="wordmark" href="./" aria-label="SAKITO ガチャ">SAKITO<span>ガチャ</span></a>
+          </div>
           <div className="header-tools">
-            <p className="balance" aria-label="所持ポイント"><strong id="pointsValue">120</strong><span>pt</span></p>
             <button className="icon-button" id="settingsButton" type="button" aria-label="設定" aria-controls="settingsPanel" aria-expanded="false">
               <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M4 17h16" stroke="currentColor" strokeWidth="1.5"/><circle cx="9" cy="7" r="3" fill="var(--paper)" stroke="currentColor" strokeWidth="1.5"/><circle cx="15" cy="17" r="3" fill="var(--paper)" stroke="currentColor" strokeWidth="1.5"/></svg>
             </button>
+            <p className="balance" aria-label="所持ポイント"><strong id="pointsValue">120</strong><span>pt</span></p>
           </div>
           <section className="settings-panel" id="settingsPanel" aria-label="設定" hidden>
             <label><span>効果音</span><input type="checkbox" id="soundToggle" role="switch" /></label>
@@ -82,7 +84,7 @@ export function GachaGame() {
         <div className="coin-spotlight" id="coinSpotlight" aria-hidden="true"></div>
         <div className="coin-energy" id="coinEnergy" aria-hidden="true" hidden></div>
         <div className="coin-stage" id="coinStage">
-        <button className="coin-token" id="coinToken" type="button" aria-label="コイン。下へ引っ張り、はなせの表示が出たら指を離す。Enterでも投げられます" hidden>
+        <button className="coin-token" id="coinToken" type="button" aria-label="コイン。上にはじくと投入できます。Enterでも投げられます" hidden>
           <span className="coin-shell coin-ghost" aria-hidden="true"><span className="coin-face"><span className="coin-letter">S</span><span className="coin-rim-label">SAKITO</span></span></span>
           <span className="coin-shell coin-gold" id="coinGold" aria-hidden="true"><span className="coin-face"><span className="coin-letter">S</span><span className="coin-rim-label">SAKITO</span></span></span>
           <span className="coin-solid" id="coinSolid" aria-hidden="true">
@@ -103,7 +105,7 @@ export function GachaGame() {
             </defs>
             <path className="pull-arrow-shape" id="pullArrowShape" d="M28 3 H36 V95 L48 85 L52 90 L32 117 L12 90 L16 85 L28 95 Z"/>
           </svg>
-          <span id="gestureLabel">下に引っ張れ！</span>
+          <span id="gestureLabel">上にはじけ！</span>
         </div>
       
         <div className="reveal-layer" id="revealLayer" aria-hidden="true" hidden>

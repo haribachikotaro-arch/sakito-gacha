@@ -62,15 +62,20 @@ body.dragging {
 }
 
 .header {
-  height: 72px;
-  margin: 0 auto;
-  padding: 0 clamp(20px, 5vw, 72px);
+  position: absolute;
+  inset: max(12px, env(safe-area-inset-top)) 0 auto;
+  width: 100%;
+  margin-inline: auto;
+  padding-inline: clamp(20px, 4vw, 64px);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  max-width: 1440px;
-  position: relative;
   z-index: 10;
+}
+
+.header-status {
+  display: flex;
+  align-items: center;
 }
 
 .wordmark {
@@ -96,7 +101,7 @@ body.dragging {
 .header-tools {
   display: flex;
   align-items: center;
-  gap: 22px;
+  gap: 28px;
 }
 
 .balance {
@@ -198,7 +203,7 @@ body.dragging {
   width: 100%;
   max-width: 1280px;
   margin: auto;
-  padding: 12px 18px max(24px, env(safe-area-inset-bottom));
+  padding: max(10px, env(safe-area-inset-top)) 18px max(24px, env(safe-area-inset-bottom));
 }
 
 .scene {
@@ -571,10 +576,10 @@ body[data-phase=ejecting] .glass-case {
 .slot-slit {
   position: absolute;
   z-index: 5;
-  left: 27%;
-  top: 63%;
-  width: 46%;
-  height: 5%;
+  left: 23%;
+  top: 20%;
+  width: 54%;
+  height: 6%;
   border-radius: 999px;
   background: linear-gradient(180deg, #0d2117, #1d3a27 55%, #0a1b13);
   border: 1px solid #0a1d13;
@@ -1016,7 +1021,7 @@ body[data-phase=throwing] .coin-spotlight {
 .coin-ghost .coin-rim-label { color: #6d897da1; }
 
 .coin-stage { position: fixed; inset: 0; z-index: 50; pointer-events: none; }
-.coin-flight-webgl { position: fixed; inset: 0; z-index: 51; pointer-events: none; }
+.coin-flight-webgl { position: fixed; inset: 0; z-index: 52; pointer-events: none; }
 .coin-flight-webgl canvas { display: block; width: 100%; height: 100%; }
 .coin-token { pointer-events: auto; }
 .coin-token.webgl-active > * { visibility: hidden; }
@@ -1037,8 +1042,8 @@ body[data-phase=throwing] .coin-spotlight {
 .coin-energy::before {
   content: "";
   position: absolute;
-  left: 50%;
-  top: 50%;
+  left: var(--energy-x, 50%);
+  top: var(--energy-y, 50%);
   width: min(100vmin, 720px);
   aspect-ratio: 1;
   border-radius: 50%;
@@ -1047,7 +1052,7 @@ body[data-phase=throwing] .coin-spotlight {
   transform: translate(-50%, -50%) scale(.18);
 }
 .coin-energy::after {
-  content: ""; position: absolute; left: 50%; top: 50%;
+  content: ""; position: absolute; left: var(--energy-x, 50%); top: var(--energy-y, 50%);
   width: min(100vmin, 720px); aspect-ratio: 1; border-radius: 50%;
   opacity: 0; pointer-events: none;
 }
@@ -1069,25 +1074,57 @@ body[data-phase=throwing] .coin-spotlight {
   width: 100%;
   height: 100%;
   opacity: 0;
-  transform: scale(1.08);
-  transform-origin: 50% 50%;
-  will-change: transform, opacity;
+  will-change: opacity;
 }
 
 .coin-energy.converging .energy-ray-field {
   animation: none;
 }
 .coin-gesture { position: fixed; z-index: 51; inset: 0; pointer-events: none; }
-.pull-arrow { position: absolute; width:64px; transform:rotate(0deg); transform-origin:50% 50%; overflow:visible; filter:drop-shadow(0 1px 0 #fff8dc80); }
+.pull-arrow { position: absolute; width:64px; transform:rotate(180deg); transform-origin:50% 50%; overflow:visible; filter:drop-shadow(0 1px 0 #fff8dc80); }
 .pull-arrow-shape { fill:url(#gestureBrass); stroke:#35533d; stroke-width:1.5; stroke-linejoin:round; }
 #gestureLabel { position:absolute; left:0; right:0; min-height:56px; display:grid; place-items:center; padding:8px 16px; color:#214333; background:#fbf6d9b8; border-block:1px solid #284b354d; border-radius:0; font-size:clamp(26px,5.5vw,42px); font-weight:900; line-height:1.2; white-space:nowrap; text-shadow:0 1px 0 #fff9; }
-.coin-gesture.armed .pull-arrow { transform:rotate(180deg); }
-.coin-gesture.armed .pull-arrow-shape { stroke:#806331; }
-.coin-gesture.armed #gestureLabel { color:#75421d; background:#ffe3a7c7; }
+body.coin-swiping, .coin-gesture, .coin-token {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.coin-token.charge-flash::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border: 2px solid #ffedb5;
+  border-radius: 50%;
+  box-shadow: 0 0 12px #ffd577, inset 0 0 6px #fff7db;
+  pointer-events: none;
+  animation: coin-rim-flash .32s ease-out both;
+}
+@keyframes coin-rim-flash {
+  0%, 18% { opacity: 0; }
+  33% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .coin-token.charge-flash::after { display: none; }
+}
+.coin-burst-particle {
+  position: absolute;
+  left: var(--energy-x);
+  top: var(--energy-y);
+  width: var(--spark-size);
+  height: var(--spark-size);
+  border-radius: 50%;
+  background: #ffedb0;
+  box-shadow: 0 0 5px #d69f42;
+  animation: coin-burst-particle .68s cubic-bezier(.12,.66,.21,1) both;
+}
+.coin-burst-particle:nth-child(3n) { background: #da9e40; }
+@keyframes coin-burst-particle {
+  0% { opacity: 0; transform: translate(0, 0) scale(.6); }
+  18% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--spark-x), var(--spark-y)) scale(.35); }
+}
 .coin-token.dragging { animation:none; cursor:grabbing; box-shadow:none; }
-.coin-token.pull-armed { box-shadow:none; }
 .coin-token.dragging .coin-solid { animation:none; }
-.coin-token.pull-armed .coin-solid { animation: coin-pull-hold .18s steps(2, end) infinite; }
 .coin-token.flying { box-shadow: 0 18px 20px #10201660; }
 @keyframes coin-burst-glow {
   0% { opacity:0; transform:translate(-50%,-50%) scale(.18); }
@@ -1098,10 +1135,6 @@ body[data-phase=throwing] .coin-spotlight {
   0% { opacity:0; transform:translate(-50%,-50%) scale(.12) rotate(0deg); }
   16% { opacity:1; }
   100% { opacity:0; transform:translate(-50%,-50%) scale(1.18) rotate(18deg); }
-}
-@keyframes coin-pull-hold {
-  0%, 100% { transform: translate3d(0, 0, 0) rotateZ(-.7deg); }
-  50% { transform: translate3d(1px, -1px, 0) rotateZ(.7deg); }
 }
 @keyframes capsule-opening-flash {
   0% { opacity: 0; background: #bdeeff; }
@@ -1584,29 +1617,30 @@ dialog::backdrop {
 
 @media(max-width:600px) {
   .header {
-    height: 62px;
-    padding: 0 20px;
+    padding-inline: 16px;
   }
 
   .wordmark {
-    font-size: 22px;
-    gap: 12px;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
-  .header-tools {
-    gap: 12px;
+  .wordmark:focus-visible {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
   }
 
   .balance strong {
-    font-size: 21px;
-  }
-
-  .playground {
-    padding-top: 5px;
+    font-size: 19px;
   }
 
   .scene {
-    height: clamp(380px, calc(100svh - 190px), 620px);
+    height: min(clamp(380px, calc(100svh - 190px), 620px), calc((100vw - 136px) * 1.9375));
   }
 
   .play-controls {
@@ -1634,16 +1668,8 @@ dialog::backdrop {
 }
 
 @media(max-height:620px) and (min-width:600px) {
-  .header {
-    height: 56px;
-  }
-
   .scene {
     height: clamp(250px, calc(100svh - 170px), 400px);
-  }
-
-  .playground {
-    padding-top: 0;
   }
 
   .play-controls {

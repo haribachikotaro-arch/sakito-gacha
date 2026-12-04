@@ -1,4 +1,4 @@
-export type Phase = "idle" | "charging" | "coin" | "prethrow" | "throwing"
+export type Phase = "idle" | "charging" | "coin" | "throwing"
   | "ready" | "turning" | "drawing" | "ejecting" | "reveal" | "result" | "error";
 
 export type PrizeKind = "gold" | "normal" | "none";
@@ -18,13 +18,7 @@ export interface CoinPointer {
   id: number;
   startX: number;
   startY: number;
-  originX: number;
-  originY: number;
-  lastX: number;
-  lastY: number;
-  offsetDy: number;
-  armed: boolean;
-  maxDy: number;
+  startedAt: number;
 }
 
 export interface GachaState {
@@ -44,12 +38,8 @@ export interface GachaState {
   animations: Set<Animation>;
   request: AbortController | null;
   returnFocus: HTMLElement | null;
-  coinX: number;
-  coinY: number;
   claimed: boolean;
-  keyboardPull: boolean;
   autoTurning: boolean;
-  coinPullDistance: number;
 }
 
 declare global {

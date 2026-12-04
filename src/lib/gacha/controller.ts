@@ -40,8 +40,8 @@ export function initializeGacha(): () => void {
     volume: typeof savedVolume === "number" ? savedVolume : 40,
     progress: 0, coinPointer: null, run: 0, result: null, skip: false,
     refundDue: false, audioContext: null, master: null, animations: new Set(), request: null,
-    returnFocus: null, coinX: 0, coinY: 0, claimed: false,
-    keyboardPull: false, autoTurning: false, coinPullDistance: 100
+    returnFocus: null, claimed: false,
+    autoTurning: false
   };
   function saveTickets() { preferences.write("tickets", state.tickets); }
   saveTickets();
@@ -68,8 +68,7 @@ export function initializeGacha(): () => void {
   const phaseCopy: Record<Phase, string> = {
     idle: "コインを用意してガチャを回す",
     charging: "コインをチャージ中",
-    coin: "コインを下へ引っ張って、はなす",
-    prethrow: "コインを投げます",
+    coin: "コインを上にはじく",
     throwing: "コインを投入口へ投入中",
     ready: "抽選を始めます",
     turning: "",
@@ -82,7 +81,7 @@ export function initializeGacha(): () => void {
   function say(text: string) { ui.statusText.textContent = text || phaseCopy[state.phase]; }
   const flowItems = Array.from(ui.flowSteps.querySelectorAll<HTMLLIElement>("[data-step]"));
   function updateFlow(value: Phase) {
-    const index = ["idle", "error", "charging", "coin", "prethrow"].includes(value) ? 0
+    const index = ["idle", "error", "charging", "coin"].includes(value) ? 0
       : value === "throwing" ? 1
         : ["ready", "turning", "drawing"].includes(value) ? 2 : 3;
     flowItems.forEach((item, itemIndex) => {
@@ -102,7 +101,7 @@ export function initializeGacha(): () => void {
     ui.skipButton.hidden = !canSkip;
     ui.skipButton.disabled = !canSkip || state.skip;
     ui.coinSlot.disabled = value !== "coin";
-    ui.settingsButton.disabled = ["charging", "prethrow", "throwing", "turning", "drawing", "ejecting", "reveal"].includes(value);
+    ui.settingsButton.disabled = ["charging", "throwing", "turning", "drawing", "ejecting", "reveal"].includes(value);
     if (["idle", "error", "coin", "result"].includes(value)) ui.scene.removeAttribute("aria-busy");
     else ui.scene.setAttribute("aria-busy", "true");
     say("");
@@ -275,7 +274,7 @@ export function initializeGacha(): () => void {
     const slot = ui.coinSlot.getBoundingClientRect();
     const radius = ui.coinToken.offsetWidth / 2;
     return {
-      x: machine.left + machine.width / 2+10,
+      x: machine.left + machine.width / 2,
       y: slot.top - radius * 3.0
     };
   }
@@ -319,8 +318,9 @@ export function initializeGacha(): () => void {
     const context = canvas.getContext("2d");
     if (!context) return;
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
-    const width = Math.max(1, Math.round(innerWidth * ratio));
-    const height = Math.max(1, Math.round(innerHeight * ratio));
+    const bounds = canvas.getBoundingClientRect();
+    const width = Math.max(1, Math.round(bounds.width * ratio));
+    const height = Math.max(1, Math.round(bounds.height * ratio));
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width;
       canvas.height = height;
@@ -328,106 +328,96 @@ export function initializeGacha(): () => void {
     // Follow the rendered coin itself so the convergence core cannot drift
     // when CSS transforms, responsive layout, or the WebGL projection change.
     const coinRect = ui.coinToken.getBoundingClientRect();
-    const centerX = coinRect.left + coinRect.width / 2;
-    const centerY = coinRect.top + coinRect.height / 2;
-    // Keep the convergence local to the coin instead of drawing a full-screen
-    // circular guide over the machine.
-    const reach = Math.min(Math.hypot(innerWidth, innerHeight) * .42, 360);
-    const time = progress * Math.PI * 8;
+    const centerX = coinRect.left + coinRect.width / 2 - bounds.left;
+    const centerY = coinRect.top + coinRect.height / 2 - bounds.top;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    context.clearRect(0, 0, innerWidth, innerHeight);
-    canvas.style.opacity = String(Math.min(1, progress * 6) * (1 - Math.max(0, progress - .94) / .06));
-    context.globalCompositeOperation = "lighter";
+    context.clearRect(0, 0, bounds.width, bounds.height);
+    const waveCount = reduceMotion ? 1 : 9;
+    const wavePosition = progress ** 1.62 * waveCount;
+    const wave = Math.min(waveCount - 1, Math.floor(wavePosition));
+    const waveProgress = wavePosition - wave;
+    const strength = waveCount > 1 ? wave / (waveCount - 1) : 0;
+    const waveOpacity = Math.max(0, Math.min(waveProgress * 10, (.94 - waveProgress) * 8, 1));
+    canvas.style.opacity = String(waveOpacity * (.65 + .35 * strength));
 
-    // Sharp streaks travel toward the coin at different times. The moving
-    // head keeps the convergence alive instead of looking like a still image.
-    for (let index = 0; index < 64; index += 1) {
-      const angle = index / 64 * Math.PI * 2 + Math.sin(index * 4.1) * .035;
-      const stagger = (index % 8) * .028;
-      const local = Math.min(1, Math.max(0, (progress - stagger) / .88));
-      const pulse = Math.sin(time * .8 + index * 1.7) * reach * .012;
-      const distance = Math.max(14, 18 + reach * (1 - local) + pulse);
-      const length = 34 + reach * (.105 + (index % 6) * .016);
-      const strokeWidth = index % 8 === 0 ? 1.55 : index % 3 === 0 ? 1 : .62;
-      context.save();
-      context.translate(centerX, centerY);
-      context.rotate(angle);
-      const beam = context.createLinearGradient(12, 0, length, 0);
-      beam.addColorStop(0, "rgba(244,180,58,0)");
-      beam.addColorStop(.55, "rgba(255,211,104,.55)");
-      beam.addColorStop(.9, "rgba(255,240,184,.96)");
-      beam.addColorStop(1, "rgba(255,255,244,1)");
+    const rim = coinRect.width * .46;
+    const haloRadius = rim * (1.45 + waveProgress * .48);
+    const halo = context.createRadialGradient(centerX, centerY, rim * .7, centerX, centerY, haloRadius);
+    const intensity = waveProgress ** 2 * (.62 + strength * .38);
+    halo.addColorStop(0, "rgba(255,240,188," + intensity + ")");
+    halo.addColorStop(.3, "rgba(231,171,71," + intensity * .45 + ")");
+    halo.addColorStop(1, "rgba(231,171,71,0)");
+    context.fillStyle = halo;
+    context.fillRect(centerX - haloRadius, centerY - haloRadius, haloRadius * 2, haloRadius * 2);
+
+    const rayCount = 34 + Math.round(strength * 28);
+    const gold = `255,${Math.round(192 - 34 * strength)},${Math.round(112 - 60 * strength)}`;
+    for (let index = 0; index < rayCount; index += 1) {
+      const angle = (index + wave * .37) / rayCount * Math.PI * 2 + Math.sin(index * 4.1 + wave) * .07;
+      const dx = Math.cos(angle), dy = Math.sin(angle);
+      const edgeX = dx > 0 ? bounds.width - centerX : -centerX;
+      const edgeY = dy > 0 ? bounds.height - centerY : -centerY;
+      const edgeDistance = Math.min(Math.abs(edgeX / dx), Math.abs(edgeY / dy));
+      const offset = (index % 5) * .018;
+      const localTime = Math.max(0, (waveProgress - offset) / (1 - offset));
+      const travel = localTime * (.51 + .49 * localTime);
+      const distance = (edgeDistance + 4) * (1 - travel) + rim * .55 * travel;
+      const stream = index % 7 === 0;
+      const medium = !stream && index % 3 === 0;
+      const length = stream
+        ? Math.max(64, edgeDistance - distance + 12)
+        : 18 + edgeDistance * ((medium ? .24 : .12) + (index % 7) * .025);
+      const headX = centerX + dx * distance, headY = centerY + dy * distance;
+      const tailX = headX + dx * length, tailY = headY + dy * length;
+      const beam = context.createLinearGradient(tailX, tailY, headX, headY);
+      beam.addColorStop(0, "rgba(185,121,37,0)");
+      beam.addColorStop(.30, `rgba(${gold},${.22 + strength * .35})`);
+      beam.addColorStop(.78, `rgba(${gold},${.65 + strength * .31})`);
+      beam.addColorStop(1, "rgba(255,252,221,1)");
       context.strokeStyle = beam;
-      context.lineWidth = strokeWidth;
-      context.shadowColor = "rgba(255,211,104,.72)";
-      context.lineCap = "butt";
-      context.shadowBlur = index % 8 === 0 ? 2 : .65;
+      const width = stream ? 6.5 + strength * 2.5 : medium ? 2.4 + strength * .9 : .9 + strength * .35;
+      context.lineWidth = width;
       context.beginPath();
-      context.moveTo(distance + length, 0);
-      context.lineTo(distance, 0);
+      context.moveTo(tailX, tailY);
+      context.lineTo(headX, headY);
       context.stroke();
-      // A short square spark marks the moving tip without a round bubble.
-      context.fillStyle = "rgba(255,255,232,.9)";
-      context.beginPath();
-      context.fillRect(distance - strokeWidth * 1.8, -strokeWidth * .5, strokeWidth * 2.4, strokeWidth);
-      context.fill();
-      context.restore();
-    }
 
-    // The wider ribbons borrow the game's flame-like burst. They are drawn as
-    // tapered filled paths, so their tips stay sharp instead of becoming blobs.
-    const stream = Math.max(0, Math.min(1, (progress - .08) / .86));
-    if (stream > 0) {
-      const streamEase = stream * stream * (3 - 2 * stream);
-      for (let index = 0; index < 20; index += 1) {
-        const angle = index / 20 * Math.PI * 2 + Math.sin(index * 2.8) * .08 + time * .018;
-        const outer = reach * (.48 + (index % 5) * .065);
-        const inner = 25 + reach * .045 * streamEase;
-        const bend = Math.sin(index * 3.1 + time) * 42;
-        const width = 2.4 + (index % 4) * .7;
-        context.save();
-        context.translate(centerX, centerY);
-        context.rotate(angle);
-        context.globalAlpha = (.18 + (index % 4) * .055) * streamEase;
-        context.fillStyle = index % 7 === 0 ? "#a46f8d" : index % 5 === 0 ? "#fff7d0" : index % 3 === 0 ? "#f3c05d" : "#d9953f";
-        context.shadowColor = "#ffe39a";
-        context.shadowBlur = 3;
+      if (stream && !reduceMotion) {
+        context.strokeStyle = "rgba(255,247,208,.62)";
+        context.lineWidth = 1.15;
         context.beginPath();
-        context.moveTo(outer, bend + width);
-        context.quadraticCurveTo((outer + inner) * .52, bend * .32 + width * .3, inner, 0);
-        context.quadraticCurveTo((outer + inner) * .52, bend * .32 - width * .3, outer, bend - width);
-        context.closePath();
-        context.fill();
-        context.restore();
+        context.moveTo(tailX - dx * length * .42, tailY - dy * length * .42);
+        context.lineTo(headX, headY);
+        context.stroke();
+
+        context.strokeStyle = beam;
+        const lane = index % 2 ? 4 : -4;
+        context.lineWidth = .8;
+        context.beginPath();
+        context.moveTo(tailX - dy * lane, tailY + dx * lane);
+        context.lineTo(headX, headY);
+        context.stroke();
+
+        for (let spark = 0; spark < 6; spark++) {
+          const fraction = ((spark + index * .31) / 6 + localTime * 1.3) % 1;
+          const sparkDistance = distance + (1 - fraction) * length;
+          const sparkX = centerX + dx * sparkDistance;
+          const sparkY = centerY + dy * sparkDistance;
+          context.globalAlpha = fraction * .8;
+          context.fillStyle = spark % 3 === 0 ? "#fff3ca" : "#bd8426";
+          const size = spark % 3 === 0 ? 2 : 1.2;
+          context.fillRect(sparkX, sparkY, size, size);
+        }
+        context.globalAlpha = 1;
       }
     }
 
-    // Small square flecks orbit the core without forming a conspicuous ellipse.
-    const flecks = Math.max(0, Math.min(1, (progress - .18) / .72));
-    if (flecks > 0) {
-      context.save();
-      context.translate(centerX, centerY);
-      for (let index = 0; index < 42; index += 1) {
-        const angle = index / 42 * Math.PI * 2 + time * .07;
-        const distance = 34 + reach * (.06 + (index % 6) * .011) * flecks;
-        const size = index % 5 === 0 ? 2.2 : 1.1;
-        context.globalAlpha = (.18 + (index % 4) * .07) * (1 - flecks * .15);
-        context.fillStyle = index % 5 === 0 ? "#fffbe8" : "#ffd66b";
-        context.save();
-        context.translate(Math.cos(angle) * distance, Math.sin(angle) * distance);
-        context.rotate(angle + Math.PI / 4);
-        context.fillRect(-size / 2, -size / 2, size, size);
-        context.restore();
-      }
-      context.restore();
-    }
-    context.globalCompositeOperation = "source-over";
   }
   function startCoinEnergyAnimation(duration: number) {
     if (!energyCanvas) return;
     const start = performance.now();
     const frame = (now: number) => {
-      const progress = Math.min(1, (now - start) / duration);
+      const progress = Math.max(0, Math.min(1, (now - start) / duration));
       drawCoinEnergy(progress);
       if (progress < 1 && !disposed) energyFrame = requestAnimationFrame(frame);
       else energyFrame = 0;
@@ -439,18 +429,49 @@ export function initializeGacha(): () => void {
     energyFrame = 0;
     if (energyCanvas) energyCanvas.style.opacity = "0";
   }
-  function coinPosition(x: number, y: number, scale = 1, tilt = 0) {
-    state.coinX = x; state.coinY = y;
-    Object.assign(ui.coinToken.style, { left: x + "px", top: y + "px", transform: coinTransform(scale, 0, tilt) });
-    if (["charging", "coin"].includes(state.phase) && !ui.coinToken.hidden) {
-      window.dispatchEvent(new CustomEvent("sakito:coin-appearance", { detail: { rect: ui.coinToken.getBoundingClientRect(), charged: ui.coinToken.classList.contains("is-charged") } }));
-    }
+  function coinPosition(x: number, y: number) {
+    Object.assign(ui.coinToken.style, { left: x + "px", top: y + "px", transform: coinTransform() });
   }
-  function slotPoint() {
-    const slit = ui.coinSlot.querySelector<HTMLElement>(".slot-slit");
-    if (!slit) throw new Error("Missing coin slit");
-    const r = slit.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height * .55, width: r.width, height: r.height };
+  function coinChargePoint() {
+    return { x: coinCenter().x, y: document.documentElement.clientHeight / 2 };
+  }
+  function coinDock() {
+    return {
+      x: coinCenter().x,
+      y: document.documentElement.clientHeight - ui.coinToken.offsetHeight / 2 - 16,
+    };
+  }
+  function coinDrop() {
+    const start = coinChargePoint().y;
+    const floor = coinDock().y;
+    const gravity = 2500;
+    const launchSpeed = Math.sqrt(2 * gravity * 14);
+    const distance = Math.max(0, floor - start);
+    const impactSpeed = Math.sqrt(launchSpeed ** 2 + 2 * gravity * distance);
+    const fallTime = (launchSpeed + impactSpeed) / gravity;
+    const firstRebound = impactSpeed * .35;
+    const secondRebound = firstRebound * .50;
+    const firstReboundTime = 2 * firstRebound / gravity;
+    const secondReboundTime = 2 * secondRebound / gravity;
+    const duration = fallTime + firstReboundTime + secondReboundTime;
+
+    const arcs = [
+      { y: start, speed: launchSpeed, duration: fallTime },
+      { y: floor, speed: firstRebound, duration: firstReboundTime },
+      { y: floor, speed: secondRebound, duration: secondReboundTime },
+    ];
+    const frames: Keyframe[] = [{ top: start + "px", offset: 0 }];
+    let elapsed = 0;
+    for (const arc of arcs) {
+      const steps = Math.ceil(arc.duration * 60);
+      for (let index = 1; index <= steps; index++) {
+        const time = arc.duration * index / steps;
+        const y = arc.y - arc.speed * time + gravity * time ** 2 / 2;
+        frames.push({ top: Math.min(floor, y) + "px", offset: Math.min(1, (elapsed + time) / duration) });
+      }
+      elapsed += arc.duration;
+    }
+    return { duration: duration * 1000, frames };
   }
   function goldMask(level: number) {
     return "inset(" + (100 - level) + "% 0 0 0)";
@@ -460,39 +481,18 @@ export function initializeGacha(): () => void {
     state.animations.add(banner);
     banner.finished.catch(() => {}).finally(() => state.animations.delete(banner));
   }
-  function aimCoin(armed: boolean) {
-    const changed = ui.coinGesture.classList.contains("armed") !== armed;
-    ui.coinGesture.classList.toggle("armed", armed);
-    ui.gestureLabel.textContent = armed ? "はなせ！" : "下に引っ張れ！";
-    ui.coinSlot.classList.toggle("is-near", armed);
-    layoutPullArrow(armed);
-    if (changed && !ui.coinGesture.hidden) slideBanner();
-  }
   function layoutCoinGuide() {
-    const center = coinCenter(), radius = ui.coinToken.offsetWidth / 2;
-    // Keep the pull gesture comfortably inside the viewport and above the
-    // action controls. The previous viewport-only calculation let the coin
-    // travel far below the visible machine on tall screens.
-    const controls = document.querySelector<HTMLElement>(".play-controls")?.getBoundingClientRect();
-    const safeBottom = Math.min(
-      innerHeight - radius - 20,
-      (controls?.top ?? innerHeight - 24) - radius - 18,
-    );
-    const available = Math.max(48, safeBottom - center.y);
-    state.coinPullDistance = Math.max(48, Math.min(210, Math.floor(available)));
-    layoutPullArrow(ui.coinGesture.classList.contains("armed"));
-    ui.gestureLabel.style.top = Math.max(68, center.y - radius - 67) + "px";
-  }
-  function layoutPullArrow(armed: boolean) {
-    const center = coinCenter(), radius = ui.coinToken.offsetWidth / 2;
-    const bottom = ui.coinToken.getBoundingClientRect().top - 6;
-    const length = armed
-      ? Math.max(32, Math.min(150, bottom - center.y))
-      : Math.max(48, Math.min(150, state.coinPullDistance - 4));
-    const top = armed ? bottom-length : center.y+radius+4;
-    ui.pullArrow.setAttribute("viewBox","0 0 64 "+length);
-    Object.assign(ui.pullArrow.style,{height:length+"px",left:center.x-32+"px",top:top+"px"});
-    ui.pullArrow.dataset.distance = String(state.coinPullDistance);
+    const center = coinDock();
+    const coinTop = center.y - ui.coinToken.offsetHeight / 2;
+    const length = Math.max(32, Math.min(108, coinTop * .24));
+    const top = coinTop - length - 5;
+    ui.gestureLabel.style.top = Math.max(12, top - 76) + "px";
+    ui.pullArrow.setAttribute("viewBox", "0 0 64 " + length);
+    Object.assign(ui.pullArrow.style, {
+      height: length + "px",
+      left: (center.x - 32) + "px",
+      top: top + "px",
+    });
     const shoulder = length - Math.min(29, length * .55);
     ui.pullArrowShape.setAttribute("d",
       "M28 3 H36 V" + (shoulder + 4) + " L48 " + (shoulder - 6) +
@@ -502,15 +502,19 @@ export function initializeGacha(): () => void {
   }
   function hideCoin() {
     stopCoinEnergyAnimation();
+    ui.coinEnergy.replaceChildren();
+    document.body.classList.remove("coin-swiping");
     ui.coinToken.hidden = true; ui.coinEnergy.hidden = true; ui.coinGesture.hidden = true;
-    ui.coinToken.classList.remove("dragging", "pull-armed", "is-charged", "charge-flash", "flying");
+    ui.coinToken.classList.remove("dragging", "is-charged", "charge-flash", "flying");
     ui.coinToken.classList.remove("webgl-active");
     ui.coinEnergy.classList.remove("bursting", "converging");
     ui.coinStage.style.clipPath = "";
-    ui.coinSlot.classList.remove("is-near", "is-absorbing"); ui.coinGesture.classList.remove("armed");
+    const pointer = state.coinPointer;
+    state.coinPointer = null;
+    if (pointer && ui.coinToken.hasPointerCapture(pointer.id)) ui.coinToken.releasePointerCapture(pointer.id);
+    ui.coinSlot.classList.remove("is-near", "is-absorbing");
     document.body.classList.remove("dragging");
     document.body.style.overflow = "";
-    state.coinPointer = null; state.keyboardPull = false;
     window.dispatchEvent(new Event("sakito:coin-clear"));
   }
   async function spawnCoin() {
@@ -518,13 +522,16 @@ export function initializeGacha(): () => void {
     if (state.points < 10) { say("あと " + (10 - state.points) + " pt"); toast("ポイントが足りません"); return; }
     const run = ++state.run;
     ui.settingsPanel.hidden = true; ui.settingsButton.setAttribute("aria-expanded", "false");
-    phase("charging"); state.skip = false; state.keyboardPull = false;
+    phase("charging"); state.skip = false;
     ui.coinToken.disabled = true; ui.coinToken.classList.remove("is-charged", "charge-flash");
     ui.coinToken.style.opacity = "1"; ui.coinStage.style.clipPath = "";
     ui.coinGold.style.clipPath = goldMask(0);
-    const p = coinCenter(); coinPosition(p.x, p.y);
-    ui.coinToken.hidden = false; ui.coinToken.classList.add("webgl-active"); buildCoinEdge(); buildCoinEnergy();
-    window.dispatchEvent(new CustomEvent("sakito:coin-appearance", { detail: { rect: ui.coinToken.getBoundingClientRect(), charged: false } }));
+    ui.coinToken.classList.add("webgl-active");
+    ui.coinToken.hidden = false;
+    const p = coinChargePoint();
+    coinPosition(p.x, p.y);
+    buildCoinEdge(); buildCoinEnergy();
+    window.dispatchEvent(new CustomEvent("sakito:coin-appearance", { detail: { element: ui.coinToken, charged: false } }));
     ui.coinEnergy.hidden = false; ui.coinGesture.hidden = true;
     ui.coinEnergy.classList.remove("bursting", "converging");
     say(""); sound("charge");
@@ -532,26 +539,54 @@ export function initializeGacha(): () => void {
       { opacity: 0, transform: coinTransform(.8, -300) },
       { opacity: 1, transform: coinTransform(1, 0) }
     ], 300, run);
+    await wait(550, run);
     ui.coinEnergy.classList.add("converging");
-    const energyDuration = motionTime(1000);
+    const chargeDuration = 2700;
+    const energyDuration = motionTime(chargeDuration);
+    window.dispatchEvent(new CustomEvent("sakito:coin-appearance", { detail: {
+      element: ui.coinToken, charged: false,
+      chargeStarted: performance.now(), chargeDuration: energyDuration,
+    } }));
     startCoinEnergyAnimation(energyDuration);
     sound("converge"); sound("goldFill");
     const filling = Array.from({ length: 21 }, (_, n) => ({
       clipPath: goldMask(n * 5), offset: n / 20
     }));
-    await animate(ui.coinGold, filling, 1000, run, "linear");
+    await animate(ui.coinGold, filling, chargeDuration, run, "linear");
     ui.coinGold.style.clipPath = goldMask(100);
     stopCoinEnergyAnimation();
     ui.coinEnergy.replaceChildren(); ui.coinEnergy.classList.remove("converging");
+    const chargedRect = ui.coinToken.getBoundingClientRect();
+    ui.coinEnergy.style.setProperty("--energy-x", chargedRect.left + chargedRect.width / 2 + "px");
+    ui.coinEnergy.style.setProperty("--energy-y", chargedRect.top + chargedRect.height / 2 + "px");
     ui.coinEnergy.classList.add("bursting"); ui.coinEnergy.hidden = false;
+    if (!reduceMotion) {
+      const particles = Array.from({ length: 54 }, (_, index) => {
+        const particle = document.createElement("span");
+        const angle = index * 2.39996;
+        const radius = chargedRect.width * (.58 + (index % 11) * .105);
+        particle.className = "coin-burst-particle";
+        particle.style.setProperty("--spark-x", Math.cos(angle) * radius + "px");
+        particle.style.setProperty("--spark-y", Math.sin(angle) * radius + "px");
+        particle.style.setProperty("--spark-size", (2 + index % 3) + "px");
+        return particle;
+      });
+      ui.coinEnergy.append(...particles);
+    }
     ui.coinToken.classList.add("is-charged", "charge-flash"); sound("burst");
-    window.dispatchEvent(new CustomEvent("sakito:coin-appearance", { detail: { rect: ui.coinToken.getBoundingClientRect(), charged: true } }));
-    await wait(470, run);
+    window.dispatchEvent(new CustomEvent("sakito:coin-appearance", { detail: { element: ui.coinToken, charged: true } }));
+    if (!reduceMotion) {
+      const drop = coinDrop();
+      await animate(ui.coinToken, () => coinDrop().frames, drop.duration, run, "linear");
+    }
+    const dock = coinDock();
+    coinPosition(dock.x, dock.y);
     ui.coinEnergy.hidden = true; ui.coinEnergy.classList.remove("bursting");
-    phase("coin"); ui.coinToken.disabled = false; ui.coinGesture.hidden = false;
+    ui.coinEnergy.replaceChildren();
+    phase("coin"); ui.coinToken.disabled = false; ui.coinGesture.hidden = false; ui.gestureLabel.hidden = false;
     layoutCoinGuide();
-    aimCoin(false); slideBanner();
-    ui.liveRegion.textContent = "コインが完成しました。矢印の長さだけ下へ引き、はなせの表示が出たら指を離してください。";
+    slideBanner();
+    ui.liveRegion.textContent = "\u30b3\u30a4\u30f3\u3092\u4e0a\u306b\u306f\u3058\u3044\u3066\u304f\u3060\u3055\u3044\u3002";
     ui.coinToken.focus({ preventScroll: true });
   }
   function cancelCoin() {
@@ -559,14 +594,9 @@ export function initializeGacha(): () => void {
     ++state.run; state.animations.forEach(a => a.cancel()); state.animations.clear();
     hideCoin(); phase("idle"); say(""); ui.coinButton.focus({ preventScroll: true });
   }
-  async function throwCoin() {
-    if (!["coin", "prethrow"].includes(state.phase)) return;
-    const run = state.run, p = slotPoint(), fromX = state.coinX;
-    let fromY = state.coinY;
-    const captured = state.coinPointer;
-    state.coinPointer = null; state.keyboardPull = false;
-    if (captured) { try { ui.coinToken.releasePointerCapture(captured.id); } catch {} }
-    ui.coinToken.disabled = true; ui.coinToken.classList.remove("dragging", "pull-armed", "charge-flash");
+  async function throwCoin(strength = .5) {
+    if (state.phase !== "coin") return;
+    ui.coinToken.disabled = true; ui.coinToken.classList.remove("dragging", "charge-flash");
     ui.coinToken.classList.add("flying");
     ui.coinGesture.hidden = true; document.body.classList.remove("dragging");
     ui.coinSlot.classList.add("is-absorbing");
@@ -583,7 +613,7 @@ export function initializeGacha(): () => void {
         const cancel = () => { window.removeEventListener("sakito:coin-flight-complete", complete); reject(cancelled()); };
         window.addEventListener("sakito:coin-flight-complete", complete, { once: true });
         lifetime.signal.addEventListener("abort", cancel, { once: true });
-        window.dispatchEvent(new CustomEvent("sakito:coin-flight", { detail: { start: startRect, target: targetRect } }));
+        window.dispatchEvent(new CustomEvent("sakito:coin-flight", { detail: { start: startRect, target: targetRect, strength, crest: ui.machine.querySelector(".roof-name")!.getBoundingClientRect() } }));
       });
       sound("metal"); vibrate([12,25,18]);
       hideCoin(); state.refundDue = true; points(-10);
@@ -593,102 +623,59 @@ export function initializeGacha(): () => void {
       autoTurn().catch(() => {});
     } catch (error) { if (!(error instanceof DOMException && error.name === "AbortError")) console.error(error); }
   }
-  async function assistedThrow() {
-    if (state.phase !== "coin" || ui.coinToken.disabled || state.coinPointer) return;
-    phase("prethrow"); ui.coinToken.disabled = true;
-    const run = state.run, center = coinCenter();
-    aimCoin(true); ui.coinGesture.hidden = true;
-    await animate(ui.coinToken, [
-      { left: state.coinX + "px", top: state.coinY + "px", transform: ui.coinToken.style.transform },
-      { left: center.x + "px", top: center.y + state.coinPullDistance + "px", transform: coinTransform(1, 0, -6) }
-    ], 280, run);
-    state.coinX = center.x; state.coinY = center.y + state.coinPullDistance;
-    await throwCoin();
-  }
-  function beginCoinPointer(e: PointerEvent) {
-    if (state.phase !== "coin" || ui.coinToken.disabled || !e.isPrimary) return;
-    const rect = ui.coinToken.getBoundingClientRect();
-    if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) return;
-    e.preventDefault(); state.keyboardPull = false;
-    state.coinPointer = {
-      id: e.pointerId, startX: e.clientX, startY: e.clientY,
-      originX: state.coinX, originY: state.coinY,
-      lastX: e.clientX, lastY: e.clientY, offsetDy: 0,
-      armed: false, maxDy: 0
-    };
-    ui.coinToken.setPointerCapture(e.pointerId); ui.coinToken.classList.add("dragging");
-    sound("pull");
-    document.body.classList.add("dragging");
-  }
-  on(ui.coinToken, "pointerdown", beginCoinPointer);
-  on(document, "pointerdown", e => {
-    if (e.target === ui.coinToken) return;
-    if (state.phase === "coin" && !ui.coinToken.hidden) beginCoinPointer(e);
+  on(ui.coinToken, "pointerdown", e => {
+    if (state.phase !== "coin" || ui.coinToken.disabled || state.coinPointer || !e.isPrimary || e.button !== 0) return;
+    e.preventDefault();
+    window.getSelection()?.removeAllRanges();
+    state.coinPointer = { id: e.pointerId, startX: e.clientX, startY: e.clientY, startedAt: e.timeStamp };
+    ui.coinToken.setPointerCapture(e.pointerId);
+    ui.coinToken.classList.add("dragging");
+    document.body.classList.add("coin-swiping");
   });
+  function dragCoinUp(rise: number) {
+    const dock = coinDock();
+    const maxLift = Math.min(145, dock.y - ui.coinToken.offsetHeight / 2 - 12);
+    coinPosition(dock.x, dock.y - Math.max(0, Math.min(maxLift, rise)));
+  }
   on(ui.coinToken, "pointermove", e => {
     const pointer = state.coinPointer;
     if (!pointer || pointer.id !== e.pointerId) return;
     e.preventDefault();
-    pointer.lastX = e.clientX; pointer.lastY = e.clientY;
-    const dx = Math.max(-55, Math.min(55, e.clientX - pointer.startX));
-    const rawDy = e.clientY - pointer.startY;
-    const pullDy = pointer.offsetDy + rawDy;
-    const dy = Math.max(0, Math.min(state.coinPullDistance, pullDy));
-    const previousMaxDy = pointer.maxDy;
-    pointer.maxDy = Math.max(pointer.maxDy, pullDy);
-    if (previousMaxDy < state.coinPullDistance * .55 && pointer.maxDy >= state.coinPullDistance * .55) {
-      sound("tension"); vibrate(7);
+    if (Math.abs(e.clientX - pointer.startX) + Math.abs(e.clientY - pointer.startY) > 4) {
+      ui.gestureLabel.hidden = true;
     }
-    if (!pointer.armed && pointer.maxDy >= state.coinPullDistance - 2) {
-      pointer.armed = true; ui.coinToken.classList.add("pull-armed");
-      vibrate([8, 18, 24]); sound("latch"); ui.liveRegion.textContent = "はなせ！";
-    }
-    coinPosition(pointer.originX + dx * .4, pointer.originY + dy, 1, 0);
-    aimCoin(pointer.armed);
-    if (pointer.armed && pointer.maxDy - pullDy >= 14) throwCoin().catch(() => {});
-
+    dragCoinUp(pointer.startY - e.clientY);
   });
-  async function returnCoin(run: number) {
-    ui.coinToken.disabled = true;
-    const p = coinCenter();
-    aimCoin(false);
-    await animate(ui.coinToken, [
-      { left: state.coinX + "px", top: state.coinY + "px", transform: ui.coinToken.style.transform },
-      { left: p.x + "px", top: p.y + "px", transform: coinTransform(1) }
-    ], 320, run);
-    if (state.phase === "coin") { const center = coinCenter(); coinPosition(center.x,center.y); ui.coinToken.disabled = false; }
-  }
-  async function releaseCoin(e: PointerEvent, interrupted = false) {
+  function releaseCoin(e: PointerEvent, interrupted = false) {
     const pointer = state.coinPointer;
     if (!pointer || pointer.id !== e.pointerId) return;
     e.preventDefault();
-    state.coinPointer = null; ui.coinToken.classList.remove("dragging", "pull-armed"); document.body.classList.remove("dragging");
-    try { ui.coinToken.releasePointerCapture(e.pointerId); } catch {}
-    if (!interrupted && pointer.armed) {
-      await throwCoin();
-    } else {
-      await returnCoin(state.run);
+    state.coinPointer = null;
+    ui.coinToken.classList.remove("dragging");
+    document.body.classList.remove("coin-swiping");
+    if (ui.coinToken.hasPointerCapture(e.pointerId)) ui.coinToken.releasePointerCapture(e.pointerId);
+    const rise = pointer.startY - e.clientY;
+    const sideways = Math.abs(e.clientX - pointer.startX);
+    if (interrupted || rise < 24 || rise < sideways) {
+      const dock = coinDock();
+      coinPosition(dock.x, dock.y);
+      return;
     }
+    dragCoinUp(rise);
+    const speed = rise / Math.max(16, e.timeStamp - pointer.startedAt);
+    const strength = Math.max(0, Math.min(1, (speed - .16) / 1.3));
+    void throwCoin(strength);
   }
-  on(ui.coinToken, "pointerup", e => releaseCoin(e).catch(() => {}));
-  on(ui.coinToken, "pointercancel", e => releaseCoin(e, true).catch(() => {}));
-  on(ui.coinToken, "lostpointercapture", e => {
-    const pointer = state.coinPointer;
-    if (pointer && pointer.id === e.pointerId) releaseCoin(e, true).catch(() => {});
-  });
+  on(ui.coinToken, "pointerup", e => releaseCoin(e));
+  on(ui.coinToken, "pointercancel", e => releaseCoin(e, true));
+  on(ui.coinToken, "lostpointercapture", e => releaseCoin(e, true));
   on(ui.coinToken, "keydown", e => {
-    if (state.phase !== "coin" || ui.coinToken.disabled) return;
-    if (["Enter", " "].includes(e.key)) { e.preventDefault(); assistedThrow().catch(() => {}); }
-    if (e.key === "ArrowDown") {
-      e.preventDefault(); state.keyboardPull = true;
-      const p = coinCenter(); coinPosition(p.x, p.y + state.coinPullDistance, 1, 0); aimCoin(true);
-    }
-  });
-  on(ui.coinToken, "keyup", e => {
-    if (e.key === "ArrowDown" && state.phase === "coin" && state.keyboardPull) { e.preventDefault(); throwCoin().catch(() => {}); }
+    if (!["Enter", " ", "ArrowUp"].includes(e.key) || state.coinPointer) return;
+    e.preventDefault();
+    void throwCoin();
   });
   on(ui.coinSlot, "click", e => {
-    if (e.detail === 0) assistedThrow().catch(() => {});
+    if (e.detail === 0 && !state.coinPointer) void throwCoin();
   });
   on(ui.cancelCoinButton, "click", cancelCoin);
   on(ui.coinButton, "click", () => spawnCoin().catch(() => {}));
@@ -1227,28 +1214,12 @@ export function initializeGacha(): () => void {
   });
   on(window, "resize", () => {
     if (state.phase === "charging") {
-      const p = coinCenter(); coinPosition(p.x,p.y); buildCoinEdge(); buildCoinEnergy();
+      const p = coinChargePoint(); coinPosition(p.x,p.y); buildCoinEdge();
     }
     if (state.phase === "coin") {
-      const pointer = state.coinPointer;
-      const oldDistance = Math.max(1, state.coinPullDistance);
-      const pullProgress = pointer ? Math.max(0, Math.min(1, (state.coinY - pointer.originY) / oldDistance)) : 0;
-      const wasArmed = pointer?.armed ?? false;
-      if (!pointer) state.keyboardPull = false;
-      const p = coinCenter();
-      coinPosition(p.x, p.y);
+      const center = coinDock();
+      coinPosition(center.x, center.y);
       layoutCoinGuide();
-      if (pointer) {
-        pointer.originX = p.x; pointer.originY = p.y;
-        pointer.startX = pointer.lastX; pointer.startY = pointer.lastY;
-        pointer.offsetDy = pullProgress * state.coinPullDistance;
-        pointer.maxDy = pointer.offsetDy;
-        pointer.armed = wasArmed || pullProgress >= .999;
-        coinPosition(p.x, p.y + pointer.offsetDy);
-        ui.coinToken.classList.add("dragging");
-        document.body.classList.add("dragging");
-      }
-      aimCoin(pointer?.armed ?? false);
       buildCoinEdge();
     }
     if (state.phase === "reveal") { const p = coinCenter(); setHero(p.x,p.y,Math.min(190,innerWidth*.4),360); }
@@ -1262,7 +1233,6 @@ export function initializeGacha(): () => void {
     ++state.run;
     lifetime.abort();
     state.request?.abort();
-    if (state.coinPointer) { try { ui.coinToken.releasePointerCapture(state.coinPointer.id); } catch {} }
     cancelAnimationFrame(autoTurnFrame);
     clearTimeout(toastTimer);
     hideReveal();

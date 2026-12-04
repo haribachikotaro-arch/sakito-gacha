@@ -1,21 +1,37 @@
 "use client";
 
 import { Canvas, useFrame } from "@react-three/fiber";
-import { Text } from "@react-three/drei";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 
-type Flight = { start: DOMRect; target: DOMRect };
-type SceneState = { mode: "interactive"; rect: DOMRect; charged: boolean } | { mode: "flight"; flight: Flight };
+type Flight = { start: DOMRect; target: DOMRect; crest: DOMRect; strength: number };
+type SceneState = { mode: "interactive"; element: HTMLElement; charged: boolean; chargeStarted?: number; chargeDuration?: number } | { mode: "flight"; flight: Flight };
 
 const settings = {
   radius: 0.22,
   thickness: 0.055,
-  duration: 1850,
-  spin: Math.PI * 5.4,
+  duration: 2140,
 };
 
 function CoinDecoration({ color }: { color: string }) {
+  const stamp = useMemo(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 512;
+    const pen = canvas.getContext("2d")!;
+    pen.textAlign = "center";
+    pen.fillStyle = "#71542e";
+    pen.strokeStyle = "#ffe2a0";
+    pen.lineWidth = 4;
+    pen.font = "bold 275px Georgia, serif";
+    pen.strokeText("S", 256, 337);
+    pen.fillText("S", 256, 337);
+    pen.font = "bold 36px Georgia, serif";
+    pen.fillText("SAKITO", 256, 425);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return texture;
+  }, []);
+  useEffect(() => () => stamp.dispose(), [stamp]);
   const teeth = Array.from({ length: 64 }, (_, index) => {
     const angle = (index / 64) * Math.PI * 2;
     return <mesh key={index} position={[Math.cos(angle) * 0.205, 0.031, Math.sin(angle) * 0.205]} rotation={[0, -angle, 0]}>
@@ -33,23 +49,32 @@ function CoinDecoration({ color }: { color: string }) {
       <torusGeometry args={[0.188, 0.009, 8, 96]} />
       <meshStandardMaterial color={color} metalness={0.92} roughness={0.24} />
     </mesh>
-    <Text position={[0, 0.037, 0]} rotation={[-Math.PI / 2, 0, 0]} fontSize={0.16} color="#725c32" anchorX="center" anchorY="middle" outlineWidth={0.004} outlineColor="#f7e3a2" depthOffset={-2}>S</Text>
-    <Text position={[0, 0.039, -0.105]} rotation={[-Math.PI / 2, 0, 0]} fontSize={0.027} letterSpacing={0.16} color="#806b3d" anchorX="center" anchorY="middle" depthOffset={-2}>SAKITO</Text>
+    <mesh position={[0, .039, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      <planeGeometry args={[.34, .34]} />
+      <meshStandardMaterial map={stamp} alphaTest={.2} roughness={.45} />
+    </mesh>
   </group>;
 }
 
-function chargeShader(material: THREE.MeshPhysicalMaterial) {
+function chargeShader(material: THREE.MeshStandardMaterial, charge: { value: number }, height: THREE.Vector2) {
   material.onBeforeCompile = shader => {
-    shader.uniforms.uCharge = { value: 0 };
-    shader.vertexShader = `varying float vCoinHeight;\n${shader.vertexShader}`.replace(
+    shader.uniforms.uCharge = charge;
+    shader.uniforms.uCoinHeight = { value: height };
+    shader.vertexShader = `varying float vCoinHeight;
+${shader.vertexShader}`.replace(
       "#include <begin_vertex>",
-      "#include <begin_vertex>\nvCoinHeight = transformed.y;",
+      "#include <begin_vertex>\nvCoinHeight = (modelMatrix * vec4(transformed, 1.0)).y;",
     );
-    shader.fragmentShader = `uniform float uCharge; varying float vCoinHeight;\n${shader.fragmentShader}`.replace(
+    shader.fragmentShader = `uniform float uCharge; uniform vec2 uCoinHeight; varying float vCoinHeight;
+${shader.fragmentShader}`.replace(
       "#include <color_fragment>",
-      "#include <color_fragment>\nfloat fill = smoothstep(-0.18, 0.18, (uCharge - 0.5) * 0.44 - vCoinHeight);\nvec3 chargeGold = vec3(0.86, 0.68, 0.30);\ndiffuseColor.rgb = mix(diffuseColor.rgb, chargeGold, fill);",
+      `#include <color_fragment>
+      float height = (vCoinHeight - uCoinHeight.x) / uCoinHeight.y;
+      float edge = mix(-1.12, 1.12, uCharge);
+      float fill = uCharge >= 1.0 ? 1.0 : smoothstep(-0.10, 0.10, edge - height);
+      float tone = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+      diffuseColor.rgb = mix(tone * vec3(0.89, 0.97, 1.08), diffuseColor.rgb, fill);`,
     );
-    material.userData.chargeUniform = shader.uniforms.uCharge;
   };
   material.needsUpdate = true;
 }
@@ -57,127 +82,111 @@ function chargeShader(material: THREE.MeshPhysicalMaterial) {
 function Coin({ scene, onDone }: { scene: SceneState; onDone: () => void }) {
   const ref = useRef<THREE.Mesh>(null);
   const occluder = useRef<THREE.Mesh>(null);
-  const started = useRef(performance.now());
-  const appearanceStarted = useRef(performance.now());
+  const activeFlight = useRef<Flight | null>(null);
+  const started = useRef(0);
+  const charge = useMemo(() => ({ value: 0 }), []);
+  const chargeHeight = useMemo(() => new THREE.Vector2(0, 1), []);
+  const chargedMaterials = useRef(new WeakSet<THREE.Material>());
   const completed = useRef(false);
   const camera = useRef<THREE.PerspectiveCamera>(null);
-  useEffect(() => {
-    started.current = performance.now();
-    appearanceStarted.current = performance.now();
-    completed.current = false;
-  }, [scene.mode, scene.mode === "flight" ? scene.flight.start.left : scene.rect.left]);
+  const canvasBounds = useRef<DOMRect>(null);
   const world = (rect: DOMRect, z: number) => {
-    const x = (rect.left + rect.width / 2) / innerWidth * 2 - 1;
-    const y = 1 - (rect.top + rect.height / 2) / innerHeight * 2;
+    const bounds = canvasBounds.current!;
+    const x = (rect.left + rect.width / 2 - bounds.left) / bounds.width * 2 - 1;
+    const y = 1 - (rect.top + rect.height / 2 - bounds.top) / bounds.height * 2;
     const point = new THREE.Vector3(x, y, 0).unproject(camera.current!);
     const direction = point.sub(camera.current!.position).normalize();
     const distance = (z - camera.current!.position.z) / direction.z;
     return camera.current!.position.clone().add(direction.multiplyScalar(distance));
   };
-  useFrame(({ camera: activeCamera }) => {
+  useFrame(({ camera: activeCamera, gl }) => {
     if (!ref.current) return;
+    canvasBounds.current = gl.domElement.getBoundingClientRect();
+    if (!canvasBounds.current.width || !canvasBounds.current.height) return;
     camera.current = activeCamera as THREE.PerspectiveCamera;
     if (scene.mode === "interactive") {
-      const p = world(scene.rect, 0.12);
+      const bounds = scene.element.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return;
+      const p = world(bounds, 0.12);
       ref.current.position.copy(p);
       ref.current.rotation.set(Math.PI / 2, 0, 0);
-      ref.current.scale.setScalar(1);
-      // Neutral silver like the reference coin, with only a subtle cool tint.
-      const gray = new THREE.Color("#c7c9c7");
-      const gold = new THREE.Color("#dcae4e");
-      const colorProgress = scene.charged ? 1 : THREE.MathUtils.smoothstep(
-          performance.now() - appearanceStarted.current,
-          180,
-          1180,
-      );
+      ref.current.scale.setScalar(world(bounds, 0.12).distanceTo(world(new DOMRect(bounds.right, bounds.top, 0, bounds.height), 0.12)) / settings.radius);
+      chargeHeight.set(p.y, settings.radius * ref.current.scale.x);
+      charge.value = scene.charged ? 1 : scene.chargeStarted === undefined ? 0
+        : THREE.MathUtils.clamp((performance.now() - scene.chargeStarted) / (scene.chargeDuration ?? 1000), 0, 1);
       ref.current.traverse(object => {
-        if (object === occluder.current) return;
-        const material = (object as THREE.Mesh).material as THREE.MeshPhysicalMaterial | THREE.MeshStandardMaterial | undefined;
-        if (material?.color) material.color.copy(gray).lerp(gold, colorProgress);
-        const uniform = material?.userData?.chargeUniform as { value: number } | undefined;
-        if (uniform) uniform.value = colorProgress;
+        const material = (object as THREE.Mesh).material;
+        if (!(material instanceof THREE.MeshStandardMaterial) || chargedMaterials.current.has(material)) return;
+        chargeShader(material, charge, chargeHeight);
+        chargedMaterials.current.add(material);
       });
       if (occluder.current) occluder.current.visible = false;
       return;
     }
     const flight = scene.flight;
-    ref.current.traverse(object => {
-      if (object === occluder.current) return;
-      const material = (object as THREE.Mesh).material as THREE.MeshPhysicalMaterial | THREE.MeshStandardMaterial | undefined;
-      if (material?.color) material.color.set("#dcae4e");
-    });
-    const t = Math.min(1, (performance.now() - started.current) / settings.duration);
-    const ease = t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-    const a = world(flight.start, 0.2);
-    const insertionProgress = THREE.MathUtils.smoothstep(ease, 0.78, 1);
-    const insertionStartY = flight.target.top - flight.start.width * 0.42;
-    const insertionEndY = flight.target.bottom + flight.start.width * 0.32;
-    // Keep the coin on the machine's center axis while it approaches the slot.
-    // The reference motion is a straight vertical throw with a high apex.
-    const machine = document.querySelector<HTMLElement>("#machine")?.getBoundingClientRect();
-    const axisX = machine ? machine.left + machine.width / 2 : flight.target.left + flight.target.width / 2;
-    const insertionRect = new DOMRect(
-      axisX - flight.target.width / 2,
-      THREE.MathUtils.lerp(insertionStartY, insertionEndY, insertionProgress),
-      flight.target.width,
-      flight.target.height,
-    );
-    const b = world(insertionRect, THREE.MathUtils.lerp(0.1, -0.55, insertionProgress));
-    const roof = document.querySelector<HTMLElement>(".case-roof")?.getBoundingClientRect();
-    const apexScreen = roof
-      ? new DOMRect(axisX - 1, Math.max(18, roof.top + roof.height * .12), 2, 2)
-      : new DOMRect(axisX, Math.max(18, flight.target.top - innerHeight * .42), 2, 2);
-    const apex = world(apexScreen, 0.32);
-    const u = ease;
-    const p = new THREE.Vector3()
-      .copy(a).multiplyScalar((1 - u) * (1 - u))
-      .addScaledVector(apex, 2 * (1 - u) * u)
-      .addScaledVector(b, u * u);
-    ref.current.position.copy(p);
-    ref.current.rotation.set(Math.PI / 2 + settings.spin * ease, settings.spin * .22 * ease, .05 * Math.sin(ease * Math.PI));
-    const approach = Math.max(0, (ease - .84) / .16);
-    ref.current.rotation.x = THREE.MathUtils.lerp(ref.current.rotation.x, Math.PI / 2, approach);
-    if (approach > .65) ref.current.position.z -= (approach - .65) * 1.1;
-    if (occluder.current) {
-      const target = world(flight.target, 0.04);
-      const left = world(new DOMRect(flight.target.left, flight.target.top, 0, flight.target.height), 0.04);
-      const right = world(new DOMRect(flight.target.right, flight.target.top, 0, flight.target.height), 0.04);
-      const parent = occluder.current.parent;
-      if (parent) {
-        occluder.current.position.copy(parent.worldToLocal(target));
-        occluder.current.quaternion.copy(parent.quaternion).invert();
-      }
-      occluder.current.scale.set(Math.max(0.08, left.distanceTo(right)), Math.max(0.035, flight.target.height / flight.target.width * left.distanceTo(right)), 1);
-      // The slot plane writes depth while the coin crosses it. This produces
-      // a gradual physical hide from the lower edge instead of an abrupt fade.
-      occluder.current.visible = insertionProgress > 0.02;
+    if (activeFlight.current !== flight) {
+      activeFlight.current = flight;
+      started.current = performance.now();
+      completed.current = false;
+      const start = flight.start;
+      const center = world(start, .12);
+      const edge = world(new DOMRect(start.right, start.top, 0, start.height), .12);
+      ref.current.scale.setScalar(center.distanceTo(edge) / settings.radius);
     }
-    // The slot itself masks the coin while it enters. Keep the coin opaque
-    // until the last few frames so it does not look like it shrinks away.
-    const insertionFade = THREE.MathUtils.smoothstep(t, .985, 1);
-    ref.current.traverse(object => {
-      if (object === occluder.current) return;
-      const material = (object as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
-      if (Array.isArray(material)) material.forEach(item => { item.transparent = true; item.opacity = 1 - insertionFade; });
-      else if (material) { material.transparent = true; material.opacity = 1 - insertionFade; }
-    });
+    charge.value = 1;
+    const t = Math.min(1, (performance.now() - started.current) / settings.duration);
+    const { start, target, crest, strength } = flight;
+    const cx = target.left + target.width / 2;
+    const lipY = target.top + target.height / 2;
+    const peakY = crest.top + crest.height / 2;
+    const startY = start.top + start.height / 2;
+    const diameter = target.width * .95;
+    const contactY = lipY - diameter / 2;
+    const riseEnd = THREE.MathUtils.lerp(.48, .35, strength), contact = .80;
+    const travel = Math.min(t / contact, 1);
+    const insertion = Math.max(0, (t - contact) / (1 - contact));
+    const x = THREE.MathUtils.lerp(start.left + start.width / 2, cx, THREE.MathUtils.smoothstep(travel, 0, 1));
+    const descent = THREE.MathUtils.clamp((t - riseEnd) / (contact - riseEnd), 0, 1);
+    const y = t < riseEnd
+      ? peakY + (startY - peakY) * (1 - t / riseEnd) ** 2
+      : t < contact
+        ? peakY + (contactY - peakY) * descent ** 2 * (2.85 - 1.85 * descent)
+        : contactY + diameter * 1.15 * insertion;
+    // Constant physical diameter. Solve the terminal camera distance from the slit width.
+    const eye = camera.current.position.z;
+    const endDistance = (eye - .12) * start.width / diameter;
+    const depth = eye - THREE.MathUtils.lerp(eye - .12, endDistance, THREE.MathUtils.smoothstep(travel, 0, 1) ** 1.5);
+    ref.current.position.copy(world(new DOMRect(x, y, 0, 0), depth));
+    const spinTime = travel + strength * .6 * travel * (1 - travel);
+    ref.current.rotation.set(Math.PI / 2 + 8 * Math.PI * THREE.MathUtils.smoothstep(spinTime, 0, .99), 0, 0);
+    if (occluder.current) {
+      // A stationary depth-only front lip covers everything below the aperture.
+      const maskZ = depth + settings.radius * ref.current.scale.x * 1.1;
+      const mask = new DOMRect(cx - target.width, lipY, target.width * 2, diameter * 2);
+      occluder.current.position.copy(world(mask, maskZ));
+      const units = world(new DOMRect(mask.left, lipY, 0, 0), maskZ)
+        .distanceTo(world(new DOMRect(mask.right, lipY, 0, 0), maskZ)) / mask.width;
+      occluder.current.scale.set(mask.width * units, mask.height * units, 1);
+      occluder.current.visible = t > riseEnd && y > contactY - diameter * .2;
+    }
     if (t >= 1 && !completed.current) {
       completed.current = true;
       onDone();
     }
   });
-  return <mesh ref={ref}>
+  return <><mesh ref={ref}>
     <cylinderGeometry args={[settings.radius, settings.radius, settings.thickness, 96, 4, false]} />
-    <meshPhysicalMaterial ref={material => { if (material) chargeShader(material); }} color="#c7c9c7" metalness={0.86} roughness={0.28} clearcoat={0.72} clearcoatRoughness={0.16} emissive="#5f625d" emissiveIntensity={0.1} />
-    <CoinDecoration color="#c7c9c7" />
+    <meshPhysicalMaterial color="#dcae4e" metalness={0.86} roughness={0.28} clearcoat={0.72} clearcoatRoughness={0.16} emissive="#606060" emissiveIntensity={0.1} />
+    <CoinDecoration color="#dcae4e" />
     <group rotation={[Math.PI, 0, 0]}>
-      <CoinDecoration color="#c7c9c7" />
+      <CoinDecoration color="#dcae4e" />
     </group>
-    <mesh ref={occluder} visible={false} renderOrder={2}>
-      <planeGeometry args={[1, 1]} />
-      <meshBasicMaterial color="#183526" transparent opacity={0} depthWrite depthTest />
     </mesh>
-  </mesh>;
+    <mesh ref={occluder} visible={false} renderOrder={-10}>
+      <planeGeometry args={[1, 1]} />
+      <meshBasicMaterial colorWrite={false} depthWrite depthTest />
+    </mesh>
+  </>;
 }
 
 export function CoinFlightScene() {
@@ -187,7 +196,7 @@ export function CoinFlightScene() {
       const detail = (event as CustomEvent<Flight>).detail;
       setScene({ mode: "flight", flight: detail });
     };
-    const appear = (event: Event) => setScene({ mode: "interactive", ...(event as CustomEvent<{ rect: DOMRect; charged: boolean }>).detail });
+    const appear = (event: Event) => setScene({ mode: "interactive", ...(event as CustomEvent<{ element: HTMLElement; charged: boolean; chargeStarted?: number; chargeDuration?: number }>).detail });
     const clear = () => setScene(null);
     window.addEventListener("sakito:coin-flight", start);
     window.addEventListener("sakito:coin-appearance", appear);
@@ -196,10 +205,10 @@ export function CoinFlightScene() {
   }, []);
   const done = () => { setScene(null); window.dispatchEvent(new Event("sakito:coin-flight-complete")); };
   return <div className="coin-flight-webgl" aria-hidden="true" hidden={!scene}>
-    <Canvas camera={{ position: [0, 0, 7], fov: 35 }} dpr={[1, 2]} gl={{ alpha: true, antialias: true }}>
+    <Canvas style={{ pointerEvents: "none" }} camera={{ position: [0, 0, 7], fov: 35 }} dpr={[1, 2]} gl={{ alpha: true, antialias: true }}>
       <ambientLight intensity={1.4} />
-      <directionalLight position={[-3, 4, 5]} intensity={4} color="#fff3c4" />
-      <pointLight position={[0, 1, 3]} intensity={3} color="#ffd274" />
+      <directionalLight position={[-3, 4, 5]} intensity={4} color="#fafcff" />
+      <pointLight position={[0, 1, 3]} intensity={3} color="#edf4ff" />
       {scene && <Coin scene={scene} onDone={done} />}
     </Canvas>
   </div>;

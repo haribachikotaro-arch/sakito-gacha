@@ -5,11 +5,31 @@ export function GachaOverlays() {
       <div className="coin-energy" id="coinEnergy" aria-hidden="true" hidden></div>
       <div className="coin-stage" id="coinStage">
         <button className="coin-token" id="coinToken" type="button" aria-label="コイン。上にはじくと投入できます。Enterでも投げられます" hidden>
-          <span className="coin-shell coin-ghost" aria-hidden="true"><span className="coin-face"><span className="coin-letter">S</span><span className="coin-rim-label">SAKITO</span></span></span>
-          <span className="coin-shell coin-gold" id="coinGold" aria-hidden="true"><span className="coin-face"><span className="coin-letter">S</span><span className="coin-rim-label">SAKITO</span></span></span>
+          <span className="coin-shell coin-ghost" aria-hidden="true">
+            <span className="coin-face">
+              <span className="coin-letter">S</span>
+              <span className="coin-rim-label">SAKITO</span>
+            </span>
+          </span>
+          <span className="coin-shell coin-gold" id="coinGold" aria-hidden="true">
+            <span className="coin-face">
+              <span className="coin-letter">S</span>
+              <span className="coin-rim-label">SAKITO</span>
+            </span>
+          </span>
           <span className="coin-solid" id="coinSolid" aria-hidden="true">
-            <span className="coin-shell coin-front"><span className="coin-face"><span className="coin-letter">S</span><span className="coin-rim-label">SAKITO</span></span></span>
-            <span className="coin-shell coin-back"><span className="coin-face"><span className="coin-letter">S</span><span className="coin-rim-label">SAKITO</span></span></span>
+            <span className="coin-shell coin-front">
+              <span className="coin-face">
+                <span className="coin-letter">S</span>
+                <span className="coin-rim-label">SAKITO</span>
+              </span>
+            </span>
+            <span className="coin-shell coin-back">
+              <span className="coin-face">
+                <span className="coin-letter">S</span>
+                <span className="coin-rim-label">SAKITO</span>
+              </span>
+            </span>
             <span className="coin-edge" id="coinEdge"></span>
           </span>
         </button>
@@ -18,21 +38,31 @@ export function GachaOverlays() {
         <svg className="pull-arrow" id="pullArrow" viewBox="0 0 64 120">
           <defs>
             <linearGradient id="gestureBrass" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0" stopColor="#a4824b"/><stop offset=".32" stopColor="#d8b777"/>
-              <stop offset=".52" stopColor="#fff0bf"/><stop offset=".72" stopColor="#d3ae69"/>
-              <stop offset="1" stopColor="#9b7841"/>
+              <stop offset="0" stopColor="#a4824b" />
+              <stop offset=".32" stopColor="#d8b777" />
+              <stop offset=".52" stopColor="#fff0bf" />
+              <stop offset=".72" stopColor="#d3ae69" />
+              <stop offset="1" stopColor="#9b7841" />
             </linearGradient>
           </defs>
-          <path className="pull-arrow-shape" id="pullArrowShape" d="M28 3 H36 V95 L48 85 L52 90 L32 117 L12 90 L16 85 L28 95 Z"/>
+          <path
+            className="pull-arrow-shape"
+            id="pullArrowShape"
+            d="M28 3 H36 V95 L48 85 L52 90 L32 117 L12 90 L16 85 L28 95 Z"
+          />
         </svg>
         <span id="gestureLabel">上にはじけ！</span>
       </div>
 
       <div className="reveal-layer" id="revealLayer" aria-hidden="true" hidden>
-        <div className="reveal-glow" aria-hidden="true"></div><div className="reveal-rays" aria-hidden="true"></div>
+        <div className="reveal-glow" aria-hidden="true"></div>
+        <div className="reveal-rays" aria-hidden="true"></div>
         <div className="hero-capsule" id="heroCapsule" aria-hidden="true">
-          <span className="shell shell-top"></span><span className="shell shell-bottom"></span>
-          <div className="revealed-ticket" id="revealedTicket"><span id="revealName"></span></div>
+          <span className="shell shell-top"></span>
+          <span className="shell shell-bottom"></span>
+          <div className="revealed-ticket" id="revealedTicket">
+            <span id="revealName"></span>
+          </div>
         </div>
         <p className="reveal-word" id="revealWord" aria-hidden="true"></p>
       </div>
@@ -46,7 +76,14 @@ export function GachaOverlays() {
           <p className="ticket-store" id="resultStore"></p>
           <p className="ticket-expiry" id="resultExpiry"></p>
         </div>
-        <div className="result-actions"><button type="button" className="collection-action" id="resultCollectionButton" hidden>チケットを見る</button><button type="button" className="main-action" id="againButton">もう一回 <span>10 pt</span></button></div>
+        <div className="result-actions">
+          <button type="button" className="collection-action" id="resultCollectionButton" hidden>
+            チケットを見る
+          </button>
+          <button type="button" className="main-action" id="againButton">
+            もう一回 <span>10 pt</span>
+          </button>
+        </div>
       </dialog>
 
       <dialog className="collection-dialog" id="collectionDialog" aria-labelledby="collectionTitle">

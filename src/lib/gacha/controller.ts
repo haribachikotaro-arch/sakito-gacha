@@ -1,11 +1,25 @@
 import { CapsulePile } from "./capsule-pile";
 import { createGachaAudio } from "./audio";
-import { createCoinDropAnimation, getConvergenceFrame } from "./charge-motion";
-import { capsulePalette, prizeTemplates } from "./catalog";
+import { capsulePalette, drawForCapsule, normalizeDrawResult } from "./catalog";
 import { getGachaElements } from "./elements";
-import { preferences, readTickets, isRecord, isPrizeKind } from "./preferences";
-import Matter from "matter-js";
+import { preferences, readTickets } from "./preferences";
+import { createCapsuleAnimation } from "./capsule-animation";
+import { createCoinFlow } from "./coin-flow";
 import type { CapsuleColor, DrawResult, GachaState, Phase } from "./types";
+
+const FLOW_STEP: Record<Phase, number> = {
+  idle: 0,
+  error: 0,
+  charging: 0,
+  coin: 0,
+  throwing: 1,
+  ready: 2,
+  turning: 2,
+  drawing: 2,
+  ejecting: 3,
+  reveal: 3,
+  result: 3,
+};
 
 type FrameSource = Keyframe[] | (() => Keyframe[]);
 
@@ -22,12 +36,13 @@ export function initializeGacha(): () => void {
   const balance = requireParent(ui.pointsValue);
   const lifetime = new AbortController();
   let reduceMotion = motionPreference?.matches ?? false;
-  motionPreference?.addEventListener("change", event => { reduceMotion = event.matches; }, { signal: lifetime.signal });
+  motionPreference?.addEventListener(
+    "change",
+    event => { reduceMotion = event.matches; },
+    { signal: lifetime.signal },
+  );
   let disposed = false;
   let autoTurnFrame = 0;
-  let energyFrame = 0;
-  let energyCanvas: HTMLCanvasElement | null = null;
-  let stopChargeSound: (() => void) | undefined;
   const pendingWaits = new Set<() => void>();
 
   function on<K extends keyof GlobalEventHandlersEventMap>(
@@ -44,10 +59,11 @@ export function initializeGacha(): () => void {
     volume: typeof savedVolume === "number" ? savedVolume : 40,
     progress: 0, coinPointer: null, run: 0, result: null, skip: false,
     refundDue: false, animations: new Set(), request: null,
-    returnFocus: null, claimed: false,
     autoTurning: false
   };
-  function saveTickets() { preferences.write("tickets", state.tickets); }
+  function saveTickets() {
+    preferences.write("tickets", state.tickets);
+  }
   saveTickets();
   // Points are session-only; every reload starts at 120 pt.
   preferences.remove("account");
@@ -57,7 +73,9 @@ export function initializeGacha(): () => void {
   let refillColor: CapsuleColor = "black";
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   function toast(text: string) {
-    clearTimeout(toastTimer); ui.toast.textContent = text; ui.toast.hidden = false;
+    clearTimeout(toastTimer);
+    ui.toast.textContent = text;
+    ui.toast.hidden = false;
     toastTimer = setTimeout(() => { ui.toast.hidden = true; }, 2600);
   }
   const phaseCopy: Record<Phase, string> = {
@@ -73,12 +91,12 @@ export function initializeGacha(): () => void {
     result: "",
     error: "通信に失敗しました。もう一度お試しください"
   };
-  function say(text: string) { ui.statusText.textContent = text || phaseCopy[state.phase]; }
+  function say(text: string) {
+    ui.statusText.textContent = text || phaseCopy[state.phase];
+  }
   const flowItems = Array.from(ui.flowSteps.querySelectorAll<HTMLLIElement>("[data-step]"));
   function updateFlow(value: Phase) {
-    const index = ["idle", "error", "charging", "coin"].includes(value) ? 0
-      : value === "throwing" ? 1
-        : ["ready", "turning", "drawing"].includes(value) ? 2 : 3;
+    const index = FLOW_STEP[value];
     flowItems.forEach((item, itemIndex) => {
       item.dataset.state = itemIndex < index ? "complete" : itemIndex === index ? "current" : "upcoming";
       if (itemIndex === index) item.setAttribute("aria-current", "step");
@@ -86,17 +104,21 @@ export function initializeGacha(): () => void {
     });
   }
   function phase(value: Phase) {
-    state.phase = value; document.body.dataset.phase = value;
+    state.phase = value;
+    document.body.dataset.phase = value;
     updateFlow(value);
     ui.handle.disabled = true;
-    ui.coinButton.disabled = !["idle", "error"].includes(value);
-    ui.coinButton.hidden = !["idle", "error"].includes(value);
+    const canStartRound = value === "idle" || value === "error";
+    ui.coinButton.disabled = !canStartRound;
+    ui.coinButton.hidden = !canStartRound;
     ui.cancelCoinButton.hidden = !["charging", "coin"].includes(value);
     const canSkip = ["throwing", "ready", "turning", "drawing", "ejecting", "reveal"].includes(value);
     ui.skipButton.hidden = !canSkip;
     ui.skipButton.disabled = !canSkip || state.skip;
     ui.coinSlot.disabled = value !== "coin";
-    ui.settingsButton.disabled = ["charging", "throwing", "turning", "drawing", "ejecting", "reveal"].includes(value);
+    ui.settingsButton.disabled = [
+      "charging", "throwing", "turning", "drawing", "ejecting", "reveal",
+    ].includes(value);
     if (["idle", "error", "coin", "result"].includes(value)) ui.scene.removeAttribute("aria-busy");
     else ui.scene.setAttribute("aria-busy", "true");
     say("");
@@ -105,13 +127,20 @@ export function initializeGacha(): () => void {
     state.points = Math.max(0, state.points + change);
     ui.pointsValue.textContent = String(state.points);
     balance.classList.remove("spent");
-    if (change) { void ui.pointsValue.offsetWidth; balance.classList.add("spent"); }
+    if (change) {
+      void ui.pointsValue.offsetWidth;
+      balance.classList.add("spent");
+    }
   }
-  function vibrate(value: number | number[]) { if (navigator.vibrate) navigator.vibrate(value); }
+  function vibrate(value: number | number[]) {
+    if (navigator.vibrate) navigator.vibrate(value);
+  }
   const audio = createGachaAudio({ enabled: () => state.sound, volume: () => state.volume });
   const sound = audio.play;
   const cancelled = () => new DOMException("Sequence cancelled", "AbortError");
-  function check(run: number) { if (run !== state.run || disposed) throw cancelled(); }
+  function check(run: number) {
+    if (run !== state.run || disposed) throw cancelled();
+  }
   function motionTime(ms: number) {
     if (state.skip) return 1;
     return reduceMotion ? Math.min(220, Math.max(80, Math.round(ms * .3))) : ms;
@@ -123,40 +152,70 @@ export function initializeGacha(): () => void {
       let settled = false;
       const finish = () => {
         if (settled) return;
-        settled = true; clearTimeout(timer); pendingWaits.delete(finish);
+        settled = true;
+        clearTimeout(timer);
+        pendingWaits.delete(finish);
         lifetime.signal.removeEventListener("abort", abort);
         resolve();
       };
       const abort = () => {
         if (settled) return;
-        settled = true; clearTimeout(timer); pendingWaits.delete(finish);
+        settled = true;
+        clearTimeout(timer);
+        pendingWaits.delete(finish);
         reject(cancelled());
       };
       const timer = setTimeout(finish, reduceMotion ? Math.min(ms, 180) : ms);
       pendingWaits.add(finish);
-      lifetime.signal.addEventListener("abort", abort, {once:true});
+      lifetime.signal.addEventListener("abort", abort, { once: true });
     });
     check(run);
   }
-  async function animate(el: HTMLElement | SVGElement, frames: FrameSource, ms: number, run: number, easing = "cubic-bezier(.2,.8,.3,1)") {
+  async function animate(
+    el: HTMLElement | SVGElement,
+    frames: FrameSource,
+    ms: number,
+    run: number,
+    easing = "cubic-bezier(.2,.8,.3,1)",
+  ) {
     check(run);
     const getFrames = typeof frames === "function" ? frames : () => frames;
-    const animation = el.animate(getFrames(), {duration:motionTime(ms),easing,fill:"forwards"});
-    const reframe = () => { if (animation.playState !== "finished") (animation.effect as KeyframeEffect | null)?.setKeyframes(getFrames()); };
-    if (typeof frames === "function") on(window, "resize",reframe);
+    const animation = el.animate(getFrames(), {
+      duration: motionTime(ms),
+      easing,
+      fill: "forwards",
+    });
+    const reframe = () => {
+      if (animation.playState !== "finished") {
+        (animation.effect as KeyframeEffect | null)?.setKeyframes(getFrames());
+      }
+    };
+    if (typeof frames === "function") on(window, "resize", reframe);
     state.animations.add(animation);
     try {
-      await animation.finished; check(run);
+      await animation.finished;
+      check(run);
       const final = getFrames().at(-1) ?? {};
-      for (const [key,value] of Object.entries(final)) if (!["offset","easing","composite"].includes(key)) Object.assign(el.style, { [key]: String(value) });
-    } catch (error) { if (run !== state.run) throw cancelled(); }
-    finally { removeEventListener("resize",reframe); animation.cancel(); state.animations.delete(animation); }
+      for (const [key, value] of Object.entries(final)) {
+        if (["offset", "easing", "composite"].includes(key)) continue;
+        Object.assign(el.style, { [key]: String(value) });
+      }
+    } catch (error) {
+      if (run !== state.run) throw cancelled();
+      throw error;
+    } finally {
+      removeEventListener("resize", reframe);
+      animation.cancel();
+      state.animations.delete(animation);
+    }
   }
   function setTurn(progress: number) {
     const before = state.progress;
     state.progress = Math.max(0, Math.min(TURN_DEGREES, Math.round(progress * 1000) / 1000));
     ui.handle.style.setProperty("--rotation", state.progress + 90 + "deg");
-    if (["ready", "turning"].includes(state.phase) && Math.abs(state.progress - before) > .001) pile.turnBy(state.progress - before);
+    if (["ready", "turning"].includes(state.phase) && Math.abs(state.progress - before) > .001) {
+      pile.turnBy(state.progress - before);
+    }
     ui.handle.setAttribute("aria-label", "コイン投入後にレバーが自動で1回転します");
   }
   function coinCenter() {
@@ -172,383 +231,11 @@ export function initializeGacha(): () => void {
     const center = coinCenter();
     return { x: center.x, y: center.y + 22 };
   }
-  function coinTransform(scale = 1, turn = 0, tilt = 0, pitch = 0, perspective = 900) {
-    return "translate(-50%,-50%) perspective(" + perspective + "px) rotateX(" + pitch + "deg) rotateY(" + turn + "deg) rotateZ(" + tilt + "deg) scale(" + scale + ")";
-  }
-  function buildCoinEdge() {
-    const radius = ui.coinToken.offsetWidth / 2, facets = 64;
-    const edges = document.createDocumentFragment();
-    for (let i = 0; i < facets; i++) {
-      const angle = i / facets * Math.PI * 2, edge = document.createElement("i");
-      Object.assign(edge.style, {
-        left: radius + Math.cos(angle) * (radius - 1) + "px",
-        top: radius + Math.sin(angle) * (radius - 1) + "px",
-        width: 2 * Math.PI * radius / facets + .6 + "px",
-        transform: "translate(-50%,-50%) rotateZ(" + (i / facets * 360 + 90) + "deg) rotateX(90deg)"
-      });
-      edges.append(edge);
-    }
-    ui.coinEdge.replaceChildren(edges);
-  }
-  function buildCoinEnergy() {
-    if (energyFrame) cancelAnimationFrame(energyFrame);
-    energyFrame = 0;
-    const canvas = document.createElement("canvas");
-    canvas.className = "energy-ray-field";
-    canvas.setAttribute("aria-hidden", "true");
-    const ratio = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.max(1, Math.round(innerWidth * ratio));
-    canvas.height = Math.max(1, Math.round(innerHeight * ratio));
-    const context = canvas.getContext("2d");
-    if (!context) return;
-    context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    energyCanvas = canvas;
-    canvas.style.opacity = "0";
-    ui.coinEnergy.replaceChildren(canvas);
-  }
-  function drawCoinEnergy({ wave, progress: travel, strength, opacity }: ReturnType<typeof getConvergenceFrame>) {
-    const canvas = energyCanvas;
-    if (!canvas) return;
-    const context = canvas.getContext("2d");
-    if (!context) return;
-    const ratio = Math.min(window.devicePixelRatio || 1, 2);
-    const bounds = canvas.getBoundingClientRect();
-    const width = Math.max(1, Math.round(bounds.width * ratio));
-    const height = Math.max(1, Math.round(bounds.height * ratio));
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width;
-      canvas.height = height;
-    }
-    // Follow the rendered coin itself so the convergence core cannot drift
-    // when CSS transforms, responsive layout, or the WebGL projection change.
-    const coinRect = ui.coinToken.getBoundingClientRect();
-    const centerX = coinRect.left + coinRect.width / 2 - bounds.left;
-    const centerY = coinRect.top + coinRect.height / 2 - bounds.top;
-    context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    context.clearRect(0, 0, bounds.width, bounds.height);
-    canvas.style.opacity = String(opacity * (.65 + .35 * strength));
-
-    const rim = Math.min(coinRect.width, coinRect.height) / 2;
-    // Every ray head shares one radius, including rays entering from the corners.
-    const outerRadius = Math.hypot(
-      Math.max(centerX, bounds.width - centerX),
-      Math.max(centerY, bounds.height - centerY),
-    ) + 4;
-    const distance = outerRadius + (rim - outerRadius) * travel;
-    const haloRadius = rim * (1.45 + travel * .48);
-    const halo = context.createRadialGradient(centerX, centerY, rim * .7, centerX, centerY, haloRadius);
-    const intensity = travel ** 2 * (.62 + strength * .38);
-    halo.addColorStop(0, "rgba(255,240,188," + intensity + ")");
-    halo.addColorStop(.3, "rgba(231,171,71," + intensity * .45 + ")");
-    halo.addColorStop(1, "rgba(231,171,71,0)");
-    context.fillStyle = halo;
-    context.fillRect(centerX - haloRadius, centerY - haloRadius, haloRadius * 2, haloRadius * 2);
-
-    const rayCount = 42 + Math.round(strength * 72);
-    const gold = `255,${Math.round(192 - 34 * strength)},${Math.round(112 - 60 * strength)}`;
-    for (let index = 0; index < rayCount; index += 1) {
-      const angle = (index + wave * .37) / rayCount * Math.PI * 2 + Math.sin(index * 4.1 + wave) * .07;
-      const dx = Math.cos(angle), dy = Math.sin(angle);
-      const edgeX = dx > 0 ? bounds.width - centerX : -centerX;
-      const edgeY = dy > 0 ? bounds.height - centerY : -centerY;
-      const edgeDistance = Math.min(Math.abs(edgeX / dx), Math.abs(edgeY / dy));
-      const stream = index % 7 === 0;
-      const medium = !stream && index % 3 === 0;
-      const length = stream
-        ? Math.max(64, edgeDistance - distance + 12)
-        : 18 + edgeDistance * ((medium ? .24 : .12) + (index % 7) * .025);
-      const headX = centerX + dx * distance, headY = centerY + dy * distance;
-      const tailX = headX + dx * length, tailY = headY + dy * length;
-      const beam = context.createLinearGradient(tailX, tailY, headX, headY);
-      beam.addColorStop(0, "rgba(185,121,37,0)");
-      beam.addColorStop(.30, `rgba(${gold},${.22 + strength * .35})`);
-      beam.addColorStop(.78, `rgba(${gold},${.65 + strength * .31})`);
-      beam.addColorStop(1, "rgba(255,252,221,1)");
-      context.strokeStyle = beam;
-      const width = stream ? 6.5 + strength * 2.5 : medium ? 2.4 + strength * .9 : .9 + strength * .35;
-      context.lineWidth = width;
-      context.beginPath();
-      context.moveTo(tailX, tailY);
-      context.lineTo(headX, headY);
-      context.stroke();
-
-      if (stream && !reduceMotion) {
-        context.strokeStyle = "rgba(255,247,208,.62)";
-        context.lineWidth = 1.15;
-        context.beginPath();
-        context.moveTo(tailX - dx * length * .42, tailY - dy * length * .42);
-        context.lineTo(headX, headY);
-        context.stroke();
-
-        context.strokeStyle = beam;
-        const lane = index % 2 ? 4 : -4;
-        context.lineWidth = .8;
-        context.beginPath();
-        context.moveTo(tailX - dy * lane, tailY + dx * lane);
-        context.lineTo(headX, headY);
-        context.stroke();
-
-        for (let spark = 0; spark < 6; spark++) {
-          const fraction = ((spark + index * .31) / 6 + travel * 1.3) % 1;
-          const sparkDistance = distance + (1 - fraction) * length;
-          const sparkX = centerX + dx * sparkDistance;
-          const sparkY = centerY + dy * sparkDistance;
-          context.globalAlpha = fraction * .8;
-          context.fillStyle = spark % 3 === 0 ? "#fff3ca" : "#bd8426";
-          const size = spark % 3 === 0 ? 2 : 1.2;
-          context.fillRect(sparkX, sparkY, size, size);
-        }
-        context.globalAlpha = 1;
-      }
-    }
-
-  }
-  function startCoinEnergyAnimation(start: number, duration: number) {
-    let lastWave = -1;
-    stopChargeSound = audio.startCharge(duration / 1000);
-    const frame = (now: number) => {
-      const progress = Math.max(0, Math.min(1, (now - start) / duration));
-      const convergence = getConvergenceFrame(progress, reduceMotion);
-      if (progress < 1 && convergence.wave !== lastWave) {
-        lastWave = convergence.wave;
-        audio.chargePulse(convergence.strength);
-      }
-      drawCoinEnergy(convergence);
-      if (progress < 1 && !disposed) energyFrame = requestAnimationFrame(frame);
-      else energyFrame = 0;
-    };
-    energyFrame = requestAnimationFrame(frame);
-  }
-  function stopCoinEnergyAnimation() {
-    if (energyFrame) cancelAnimationFrame(energyFrame);
-    energyFrame = 0;
-    stopChargeSound?.();
-    stopChargeSound = undefined;
-    if (energyCanvas) energyCanvas.style.opacity = "0";
-  }
-  function coinPosition(x: number, y: number) {
-    Object.assign(ui.coinToken.style, { left: x + "px", top: y + "px", transform: coinTransform() });
-  }
-  function coinChargePoint() {
-    return { x: coinCenter().x, y: document.documentElement.clientHeight / 2 };
-  }
-  function coinDock() {
-    return {
-      x: coinCenter().x,
-      y: document.documentElement.clientHeight - ui.coinToken.offsetHeight / 2 - 16,
-    };
-  }
-  function goldMask(level: number) {
-    return "inset(" + (100 - level) + "% 0 0 0)";
-  }
-  function slideBanner() {
-    const banner = ui.gestureLabel.animate([{transform:"translateX(-105%)"},{transform:"translateX(0)"}], {duration:300,easing:"cubic-bezier(.2,.8,.2,1)"});
-    state.animations.add(banner);
-    banner.finished.catch(() => {}).finally(() => state.animations.delete(banner));
-  }
-  function layoutCoinGuide() {
-    const center = coinDock();
-    const coinTop = center.y - ui.coinToken.offsetHeight / 2;
-    const length = Math.max(32, Math.min(108, coinTop * .24));
-    const top = coinTop - length - 5;
-    ui.gestureLabel.style.top = Math.max(12, top - 76) + "px";
-    ui.pullArrow.setAttribute("viewBox", "0 0 64 " + length);
-    Object.assign(ui.pullArrow.style, {
-      height: length + "px",
-      left: (center.x - 32) + "px",
-      top: top + "px",
-    });
-    const shoulder = length - Math.min(29, length * .55);
-    ui.pullArrowShape.setAttribute("d",
-      "M28 3 H36 V" + (shoulder + 4) + " L48 " + (shoulder - 6) +
-      " L52 " + (shoulder - 1) + " L32 " + (length - 3) +
-      " L12 " + (shoulder - 1) + " L16 " + (shoulder - 6) + " L28 " + (shoulder + 4) + " Z");
-
-  }
-  function hideCoin() {
-    stopCoinEnergyAnimation();
-    ui.coinEnergy.replaceChildren();
-    document.body.classList.remove("coin-swiping");
-    ui.coinToken.hidden = true; ui.coinEnergy.hidden = true; ui.coinGesture.hidden = true;
-    ui.coinToken.classList.remove("dragging", "is-charged", "charge-flash", "flying");
-    ui.coinToken.classList.remove("webgl-active");
-    ui.coinEnergy.classList.remove("bursting", "converging");
-    ui.coinStage.style.clipPath = "";
-    const pointer = state.coinPointer;
-    state.coinPointer = null;
-    if (pointer && ui.coinToken.hasPointerCapture(pointer.id)) ui.coinToken.releasePointerCapture(pointer.id);
-    ui.coinSlot.classList.remove("is-near", "is-absorbing");
-    document.body.classList.remove("dragging");
-    document.body.style.overflow = "";
-    window.dispatchEvent(new Event("sakito:coin-clear"));
-  }
-  async function spawnCoin() {
-    if (!["idle", "error"].includes(state.phase)) return;
-    if (state.points < 10) { say("あと " + (10 - state.points) + " pt"); toast("ポイントが足りません"); return; }
-    const run = ++state.run;
-    ui.settingsPanel.hidden = true; ui.settingsButton.setAttribute("aria-expanded", "false");
-    phase("charging"); state.skip = false;
-    ui.coinToken.disabled = true; ui.coinToken.classList.remove("is-charged", "charge-flash");
-    ui.coinToken.style.opacity = "1"; ui.coinStage.style.clipPath = "";
-    ui.coinGold.style.clipPath = goldMask(0);
-    ui.coinToken.classList.add("webgl-active");
-    ui.coinToken.hidden = false;
-    const p = coinChargePoint();
-    coinPosition(p.x, p.y);
-    buildCoinEdge(); buildCoinEnergy();
-    window.dispatchEvent(new CustomEvent("sakito:coin-appearance", { detail: { element: ui.coinToken, charged: false } }));
-    ui.coinEnergy.hidden = false; ui.coinGesture.hidden = true;
-    ui.coinEnergy.classList.remove("bursting", "converging");
-    say(""); sound("charge");
-    await animate(ui.coinToken, [
-      { opacity: 0, transform: coinTransform(.8, -300) },
-      { opacity: 1, transform: coinTransform(1, 0) }
-    ], 300, run);
-    await wait(550, run);
-    ui.coinEnergy.classList.add("converging");
-    const chargeDuration = 2700;
-    const energyDuration = motionTime(chargeDuration);
-    const chargeStarted = performance.now();
-    window.dispatchEvent(new CustomEvent("sakito:coin-appearance", { detail: {
-      element: ui.coinToken, charged: false,
-      chargeStarted, chargeDuration: energyDuration,
-    } }));
-    startCoinEnergyAnimation(chargeStarted, energyDuration);
-    const filling = Array.from({ length: 21 }, (_, n) => ({
-      clipPath: goldMask(n * 5), offset: n / 20
-    }));
-    await animate(ui.coinGold, filling, chargeDuration, run, "linear");
-    ui.coinGold.style.clipPath = goldMask(100);
-    stopCoinEnergyAnimation();
-    ui.coinEnergy.replaceChildren(); ui.coinEnergy.classList.remove("converging");
-    const chargedRect = ui.coinToken.getBoundingClientRect();
-    ui.coinEnergy.style.setProperty("--energy-x", chargedRect.left + chargedRect.width / 2 + "px");
-    ui.coinEnergy.style.setProperty("--energy-y", chargedRect.top + chargedRect.height / 2 + "px");
-    ui.coinEnergy.classList.add("bursting"); ui.coinEnergy.hidden = false;
-    if (!reduceMotion) {
-      const particles = Array.from({ length: 54 }, (_, index) => {
-        const particle = document.createElement("span");
-        const angle = index * 2.39996;
-        const radius = chargedRect.width * (.58 + (index % 11) * .105);
-        particle.className = "coin-burst-particle";
-        particle.style.setProperty("--spark-x", Math.cos(angle) * radius + "px");
-        particle.style.setProperty("--spark-y", Math.sin(angle) * radius + "px");
-        particle.style.setProperty("--spark-size", (2 + index % 3) + "px");
-        return particle;
-      });
-      ui.coinEnergy.append(...particles);
-    }
-    ui.coinToken.classList.add("is-charged", "charge-flash"); sound("burst");
-    window.dispatchEvent(new CustomEvent("sakito:coin-appearance", { detail: { element: ui.coinToken, charged: true } }));
-    if (!reduceMotion) {
-      const drop = createCoinDropAnimation(coinChargePoint().y, coinDock().y);
-      await animate(ui.coinToken, () => createCoinDropAnimation(coinChargePoint().y, coinDock().y).frames, drop.duration, run, "linear");
-    }
-    const dock = coinDock();
-    coinPosition(dock.x, dock.y);
-    ui.coinEnergy.hidden = true; ui.coinEnergy.classList.remove("bursting");
-    ui.coinEnergy.replaceChildren();
-    phase("coin"); ui.coinToken.disabled = false; ui.coinGesture.hidden = false; ui.gestureLabel.hidden = false;
-    layoutCoinGuide();
-    slideBanner();
-    ui.liveRegion.textContent = "\u30b3\u30a4\u30f3\u3092\u4e0a\u306b\u306f\u3058\u3044\u3066\u304f\u3060\u3055\u3044\u3002";
-    ui.coinToken.focus({ preventScroll: true });
-  }
-  function cancelCoin() {
-    if (!["charging", "coin"].includes(state.phase)) return;
-    ++state.run; state.animations.forEach(a => a.cancel()); state.animations.clear();
-    hideCoin(); phase("idle"); say(""); ui.coinButton.focus({ preventScroll: true });
-  }
-  async function throwCoin(strength = .5) {
-    if (state.phase !== "coin") return;
-    const run = state.run;
-    ui.coinToken.disabled = true; ui.coinToken.classList.remove("dragging", "charge-flash");
-    ui.coinToken.classList.add("flying");
-    ui.coinGesture.hidden = true; document.body.classList.remove("dragging");
-    ui.coinSlot.classList.add("is-absorbing");
-    document.body.style.overflow = "hidden";
-    // Changing phase synchronously latches this launch before pointerup/keyup can repeat it.
-    phase("throwing"); say("");
-    sound("toss"); vibrate([8, 18, 28]);
-    try {
-      const startRect = ui.coinToken.getBoundingClientRect();
-      const targetRect = ui.coinSlot.querySelector<HTMLElement>(".slot-slit")?.getBoundingClientRect() ?? ui.coinSlot.getBoundingClientRect();
-      ui.coinToken.hidden = true;
-      await new Promise<void>((resolve, reject) => {
-        const complete = () => { window.removeEventListener("sakito:coin-flight-complete", complete); resolve(); };
-        const cancel = () => { window.removeEventListener("sakito:coin-flight-complete", complete); reject(cancelled()); };
-        window.addEventListener("sakito:coin-flight-complete", complete, { once: true });
-        lifetime.signal.addEventListener("abort", cancel, { once: true });
-        window.dispatchEvent(new CustomEvent("sakito:coin-flight", { detail: { start: startRect, target: targetRect, strength, crest: ui.machine.querySelector(".roof-name")!.getBoundingClientRect() } }));
-      });
-      check(run);
-      sound("metal"); vibrate([12,25,18]);
-      hideCoin(); state.refundDue = true; points(-10);
-      phase("ready"); setTurn(0);
-      ui.liveRegion.textContent = "コインが入りました。レバーが3段階で1回転します。10ポイントを使いました。";
-      await wait(460, run);
-      await autoTurn();
-    } catch (error) { if (!(error instanceof DOMException && error.name === "AbortError")) console.error(error); }
-  }
-  on(ui.coinToken, "pointerdown", e => {
-    if (state.phase !== "coin" || ui.coinToken.disabled || state.coinPointer || !e.isPrimary || e.button !== 0) return;
-    e.preventDefault();
-    window.getSelection()?.removeAllRanges();
-    state.coinPointer = { id: e.pointerId, startX: e.clientX, startY: e.clientY, startedAt: e.timeStamp };
-    ui.coinToken.setPointerCapture(e.pointerId);
-    ui.coinToken.classList.add("dragging");
-    document.body.classList.add("coin-swiping");
-  });
-  function dragCoinUp(rise: number) {
-    const dock = coinDock();
-    const maxLift = Math.min(145, dock.y - ui.coinToken.offsetHeight / 2 - 12);
-    coinPosition(dock.x, dock.y - Math.max(0, Math.min(maxLift, rise)));
-  }
-  on(ui.coinToken, "pointermove", e => {
-    const pointer = state.coinPointer;
-    if (!pointer || pointer.id !== e.pointerId) return;
-    e.preventDefault();
-    if (Math.abs(e.clientX - pointer.startX) + Math.abs(e.clientY - pointer.startY) > 4) {
-      ui.gestureLabel.hidden = true;
-    }
-    dragCoinUp(pointer.startY - e.clientY);
-  });
-  function releaseCoin(e: PointerEvent, interrupted = false) {
-    const pointer = state.coinPointer;
-    if (!pointer || pointer.id !== e.pointerId) return;
-    e.preventDefault();
-    state.coinPointer = null;
-    ui.coinToken.classList.remove("dragging");
-    document.body.classList.remove("coin-swiping");
-    if (ui.coinToken.hasPointerCapture(e.pointerId)) ui.coinToken.releasePointerCapture(e.pointerId);
-    const rise = pointer.startY - e.clientY;
-    const sideways = Math.abs(e.clientX - pointer.startX);
-    if (interrupted || rise < 24 || rise < sideways) {
-      const dock = coinDock();
-      coinPosition(dock.x, dock.y);
-      return;
-    }
-    dragCoinUp(rise);
-    const speed = rise / Math.max(16, e.timeStamp - pointer.startedAt);
-    const strength = Math.max(0, Math.min(1, (speed - .16) / 1.3));
-    void throwCoin(strength);
-  }
-  on(ui.coinToken, "pointerup", e => releaseCoin(e));
-  on(ui.coinToken, "pointercancel", e => releaseCoin(e, true));
-  on(ui.coinToken, "lostpointercapture", e => releaseCoin(e, true));
-  on(ui.coinToken, "keydown", e => {
-    if (!["Enter", " ", "ArrowUp"].includes(e.key) || state.coinPointer) return;
-    e.preventDefault();
-    void throwCoin();
-  });
-  on(ui.coinSlot, "click", e => {
-    if (e.detail === 0 && !state.coinPointer) void throwCoin();
-  });
-  on(ui.cancelCoinButton, "click", cancelCoin);
-  on(ui.coinButton, "click", () => spawnCoin().catch(() => {}));
   function tickCrank() {
     vibrate(5);
-    ui.machine.classList.remove("cranking"); void ui.machine.offsetWidth; ui.machine.classList.add("cranking");
+    ui.machine.classList.remove("cranking");
+    void ui.machine.offsetWidth;
+    ui.machine.classList.add("cranking");
   }
   async function autoTurn() {
     if (!["ready", "turning"].includes(state.phase) || state.autoTurning) return;
@@ -560,8 +247,15 @@ export function initializeGacha(): () => void {
       let tooth = 0;
       await new Promise<void>(resolve => {
         const frame = (now: number) => {
-          if (run !== state.run || disposed) { resolve(); return; }
-          if (state.skip) { setTurn(TURN_DEGREES); resolve(); return; }
+          if (run !== state.run || disposed) {
+            resolve();
+            return;
+          }
+          if (state.skip) {
+            setTurn(TURN_DEGREES);
+            resolve();
+            return;
+          }
           const progress = Math.min(1, (now - start) / motionTime(duration));
           const eased = progress < .5
             ? 4 * progress * progress * progress
@@ -592,40 +286,67 @@ export function initializeGacha(): () => void {
     state.autoTurning = false;
     if (run === state.run) finishTurn();
   }
-  function normalizeResult(value: unknown): DrawResult {
-    if (!isRecord(value) || !isPrizeKind(value.type)) throw new Error("Invalid draw result");
-    const base = prizeTemplates[value.type];
-    const expiry = new Date(); expiry.setDate(expiry.getDate() + 30);
-    return {
-      ...base,
-      title: typeof value.title === "string" ? value.title : base.title,
-      store: typeof value.store === "string" ? value.store : base.store,
-      expiry: typeof value.expiry === "string" && value.expiry ? value.expiry : expiry.toLocaleDateString("ja-JP")
-    };
-  }
+  const coin = createCoinFlow({
+    ui,
+    state,
+    audio,
+    lifetime,
+    on,
+    animate,
+    wait,
+    phase,
+    say,
+    toast,
+    motionTime,
+    check,
+    reduceMotion: () => reduceMotion,
+    coinCenter,
+    vibrate,
+    isDisposed: () => disposed,
+    onInserted: async run => {
+      state.refundDue = true;
+      points(-10);
+      phase("ready");
+      setTurn(0);
+      ui.liveRegion.textContent = "コインが入りました。レバーが3段階で1回転します。10ポイントを使いました。";
+      await wait(460, run);
+      await autoTurn();
+    },
+  });
   async function requestResult(run: number, capsuleColor: CapsuleColor): Promise<DrawResult> {
     if (window.SAKITO_DRAW_ENDPOINT) {
-      const controller = new AbortController(); state.request = controller;
+      const controller = new AbortController();
+      state.request = controller;
       const timeout = setTimeout(() => controller.abort(), 9000);
       try {
-        const r = await fetch(window.SAKITO_DRAW_ENDPOINT, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cost: 10 }), signal: controller.signal });
-        if (!r.ok) throw new Error("Draw unavailable");
-        const result = normalizeResult(await r.json()); check(run); return result;
-      } finally { clearTimeout(timeout); state.request = null; }
+        const response = await fetch(window.SAKITO_DRAW_ENDPOINT, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ cost: 10 }),
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error("Draw unavailable");
+        const result = normalizeDrawResult(await response.json());
+        check(run);
+        return result;
+      } finally {
+        clearTimeout(timeout);
+        state.request = null;
+      }
     }
     await wait(220, run);
-    let type = ui.demoMode.value;
+    const type = ui.demoMode.value;
     if (type === "error") throw new Error("Simulated connection error");
-    if (type === "random") {
-      type = capsuleColor === "gold" ? "gold"
-        : capsuleColor === "black" && Math.random() < .8 ? "normal" : "none";
-    }
-    return normalizeResult({ type });
+    if (type === "random") return drawForCapsule(capsuleColor);
+    return normalizeDrawResult({ type });
   }
   function finishTurn() {
     if (!["ready", "turning"].includes(state.phase)) return;
-    document.body.classList.remove("dragging"); setTurn(TURN_DEGREES);
-    draw().catch(error => { if (!(error instanceof DOMException && error.name === "AbortError")) console.error(error); });
+    document.body.classList.remove("dragging");
+    setTurn(TURN_DEGREES);
+    draw().catch(error => {
+      if (!(error instanceof DOMException && error.name === "AbortError")) console.error(error);
+    });
   }
   async function shakeMachine(run: number) {
     ui.machine.classList.remove("cranking");
@@ -652,8 +373,25 @@ export function initializeGacha(): () => void {
       ui.machine.style.removeProperty("transform");
     }
   }
+  const { ejectAndReveal, hideReveal } = createCapsuleAnimation({
+    ui,
+    state,
+    animate,
+    check,
+    isDisposed: () => disposed,
+    motionTime,
+    phase,
+    revealCenter,
+    reduceMotion: () => reduceMotion,
+    showResult,
+    sound,
+    vibrate,
+    wait,
+  });
   async function draw() {
-    const run = ++state.run; phase("drawing"); pile.stopMix();
+    const run = ++state.run;
+    phase("drawing");
+    pile.stopMix();
     try {
       const isRandomDemo = !window.SAKITO_DRAW_ENDPOINT && ui.demoMode.value === "random";
       const capsuleColor = isRandomDemo ? pile.randomColor() : "gray";
@@ -661,7 +399,9 @@ export function initializeGacha(): () => void {
       await Promise.all([resultPromise, shakeMachine(run)]);
       await wait(280, run);
       const result = await resultPromise;
-      state.result = result; pile.stopMix(); ui.machine.classList.remove("cranking");
+      state.result = result;
+      pile.stopMix();
+      ui.machine.classList.remove("cranking");
       // The selected ball passes behind the cabinet. It is never drawn above the body.
       const ejectedColor = isRandomDemo ? capsuleColor : result.color;
       pile.selectNext(ejectedColor);
@@ -672,383 +412,94 @@ export function initializeGacha(): () => void {
       await ejectAndReveal(result, capsulePaint, run);
     } catch (error) {
       if (run !== state.run) return;
-      pile.stopMix(); pile.clearSelection(); ui.machine.classList.remove("cranking"); hideReveal();
-      if (state.refundDue) { state.refundDue = false; points(10); }
-      phase("error"); say("つながりませんでした。もう一度"); toast("10 ptを戻しました");
+      pile.stopMix();
+      pile.clearSelection();
+      ui.machine.classList.remove("cranking");
+      hideReveal();
+      if (state.refundDue) {
+        state.refundDue = false;
+        points(10);
+      }
+      phase("error");
+      say("つながりませんでした。もう一度");
+      toast("10 ptを戻しました");
     }
-  }
-  function setHero(
-    x: number,
-    y: number,
-    size: number,
-    rotation = 0,
-    options: { scale?: number; pitch?: number; yaw?: number; perspective?: number } = {}
-  ) {
-    const scale = options.scale ?? 1;
-    const pitch = options.pitch ?? 0;
-    const yaw = options.yaw ?? 0;
-    const perspective = options.perspective ?? 760;
-    Object.assign(ui.heroCapsule.style, {
-      left: x + "px",
-      top: y + "px",
-      width: size + "px",
-      height: size + "px",
-      transform: "translate(-50%,-50%) perspective(" + perspective + "px) rotateX(" + pitch + "deg) rotateY(" + yaw + "deg) rotateZ(" + rotation + "deg) scale(" + scale + ")"
-    });
-  }
-  async function trembleCapsule(strength: number, duration: number, run: number, rotation = 360) {
-    if (state.skip) { await wait(0, run); return; }
-    // Both shell halves move together; every burst returns to the resting pose.
-    const poses = [
-      [0, 0, 0], [-.6, .1, -.5], [.8, -.2, .7], [-1, .1, -1],
-      [1, -.15, 1], [-.85, 0, -.8], [.6, -.1, .6], [-.3, 0, -.3], [0, 0, 0]
-    ];
-    const repeats = Math.max(1, Math.round(duration / 180));
-    const repeatedPoses = [poses[0], ...Array.from({ length: repeats }, () => poses.slice(1)).flat()];
-    await animate(ui.heroCapsule, repeatedPoses.map(([x, y, tilt], index) => ({
-      offset: 1 - (1 - index / (repeatedPoses.length - 1)) ** 1.32,
-      transform: "translate(-50%,-50%) translate(" + (x * strength) + "px," + (y * strength) + "px) rotate(" + (rotation + tilt * strength * .65) + "deg)"
-    })), duration, run, "linear");
-  }
-  async function anticipateOpening(run: number, restingRotation: number) {
-    await wait(80, run);
-    const tremors = [
-      { strength: 2.5, duration: 210, pause: 110, cue: "shakeLight" },
-      { strength: 5, duration: 960, pause: 500, cue: "shake" },
-    ] as const;
-    for (const { strength, duration, pause, cue } of tremors) {
-      if (state.skip) break;
-      sound(cue, motionTime(duration));
-      vibrate(8);
-      await trembleCapsule(strength, duration, run, restingRotation);
-      await wait(pause, run);
-    }
-    check(run);
-  }
-  function hideReveal() {
-    state.animations.forEach(a => a.cancel()); state.animations.clear();
-    ui.revealLayer.hidden = true; ui.revealLayer.classList.remove("focused", "opening-flash");
-    ui.revealLayer.style.clipPath = ""; ui.heroCapsule.style.clipPath = ""; ui.heroCapsule.style.filter = "";
-    ui.scene.removeAttribute("aria-busy");
-    ui.revealLayer.setAttribute("aria-hidden", "true"); ui.heroCapsule.classList.remove("split");
-    ui.revealWord.classList.remove("visible"); ui.outlet.classList.remove("is-open");
-    document.body.style.overflow = "";
-    ui.scene.inert = false;
-  }
-  async function ejectAndReveal(result: DrawResult, capsulePaint: string, run: number) {
-    phase("ejecting");
-    document.body.style.overflow = "hidden";
-    ui.scene.inert = true;
-    const frame = ui.outlet.closest(".outlet-frame");
-    const trayElement = frame?.querySelector(".outlet-tray");
-    const plinthElement = ui.machine.querySelector(".machine-plinth");
-    const rollRoute = { side: 0, depth: .92 }; // 正面へ近づく
-    const rollDirection = rollRoute.side;
-    const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
-    const geometry = () => {
-      const hole = ui.outlet.getBoundingClientRect();
-      const machine = ui.machine.getBoundingClientRect();
-      const tray = trayElement?.getBoundingClientRect() || {
-        left: hole.left - 3, right: hole.right + 3, top: hole.bottom + 2,
-        bottom: hole.bottom + 10, width: hole.width + 6, height: 8
-      };
-      const plinth = plinthElement?.getBoundingClientRect() || machine;
-      const size = Math.max(16, Math.min(42, hole.height * .84, hole.width * .35));
-      const r = size / 2, safeLeft = r + 12, safeRight = innerWidth - r - 12;
-      const floor = Math.min(innerHeight - r - 18, Math.max(plinth.bottom + r * .35, tray.bottom + size * .8));
-      const edgeX = clamp(rollDirection === 0
-        ? tray.left + tray.width * .5
-        : rollDirection > 0 ? tray.right + r * .16 : tray.left - r * .16, safeLeft, safeRight);
-      const stepX = clamp(edgeX + rollDirection * size * .2, safeLeft, safeRight);
-      const impactX = clamp(stepX + rollDirection * Math.min(size * .62, machine.width * .06), safeLeft, safeRight);
-      const stopX = clamp(rollDirection === 0
-        ? machine.left + machine.width * .5
-        : rollDirection > 0
-        ? Math.min(impactX, machine.left + machine.width * .41)
-        : Math.max(impactX, machine.right - machine.width * .41), safeLeft, safeRight);
-      return {
-        hole, tray, machine, size, r, floor, edgeX, stepX, impactX, stopX,
-        trayFloor: tray.top + Math.min(2, tray.height * .16), safeLeft, safeRight
-      };
-    };
-    type OutletGeometry = ReturnType<typeof geometry>;
-    type PathPoint = (g: OutletGeometry) => { x: number; y: number };
-    interface MoveOptions {
-      duration?: number;
-      rise?: (g: OutletGeometry) => number;
-      ballistic?: boolean;
-      fromScale?: number;
-      mask?: boolean;
-      dark?: boolean;
-      easing?: string;
-    }
-    const pose = (x: number, y: number, size: number, rotation: number, extra: Keyframe = {}): Keyframe => ({
-      left: x + "px", top: y + "px", width: size + "px", height: size + "px", opacity: 1,
-      transform: "translate(-50%,-50%) rotate(" + rotation + "deg)", ...extra
-    });
-    const maskOpening = (g: OutletGeometry) => {
-      const cut = (n: number) => Math.round(n * 10) / 10;
-      const front = g.tray.top + g.tray.height * .42;
-      ui.revealLayer.style.clipPath = 'path("M ' + cut(g.hole.left + 1) + ' ' + cut(g.hole.top + g.hole.height * .18) +
-        ' H ' + cut(g.hole.right - 1) + ' V ' + cut(g.hole.bottom - 1) + ' H ' + cut(g.hole.left + 1) +
-        ' Z M 0 ' + cut(front) + ' H ' + innerWidth + ' V ' + innerHeight + ' H 0 Z")';
-    };
-
-    // Points are functions of live geometry; animate() can rebuild the complete path on resize.
-    let point: PathPoint = g => ({ x: g.hole.left + g.hole.width * .5, y: g.hole.top + g.hole.height * .46 });
-    let rotation = Math.random() * 360;
-    // y(t) = y0 + dy*t - A*t*(1-t) is a parabola. This A gives the requested
-    // rise above the starting position even when the landing position is lower.
-    const parabola = (dy: number, rise: number) => dy + 2 * rise + 2 * Math.sqrt(Math.max(0, rise * (rise + dy)));
-    async function moveTo(nextPoint: PathPoint, options: MoveOptions = {}) {
-      const fromPoint = point, startRotation = rotation;
-      const first = geometry(), a = fromPoint(first), b = nextPoint(first);
-      const rise = options.rise ? options.rise(first) : 0;
-      const curve = options.ballistic ? parabola(b.y - a.y, rise) : 0;
-      const duration = options.duration || Math.max(120, Math.round(Math.sqrt(Math.max(1, 2 * curve) / 2100) * 1000));
-      let endRotation = startRotation;
-      await animate(ui.heroCapsule, () => {
-        const g = geometry(), from = fromPoint(g), to = nextPoint(g);
-        if (options.mask) maskOpening(g);
-        const riseNow = options.rise ? options.rise(g) : 0;
-        const curveNow = options.ballistic ? parabola(to.y - from.y, riseNow) : 0;
-        // The same horizontal travel produces the same rolling angle at each contact.
-        endRotation = startRotation + (to.x - from.x) / g.r * 180 / Math.PI;
-        const count = options.ballistic ? 24 : 12;
-        return Array.from({ length: count + 1 }, (_, i) => {
-          const t = i / count;
-          const x = from.x + (to.x - from.x) * t;
-          const y = from.y + (to.y - from.y) * t - curveNow * t * (1 - t);
-          const size = g.size * ((options.fromScale ?? 1) + (1 - (options.fromScale ?? 1)) * t);
-          const filter = options.dark ? "brightness(" + (.5 + .5 * t) + ")" : "brightness(1)";
-          return pose(x, Math.min(y, innerHeight - size / 2 - 18), size,
-            startRotation + (endRotation - startRotation) * t, { offset: t, filter });
-        });
-      }, duration, run, options.easing || "linear");
-      point = nextPoint;
-      rotation = endRotation;
-    }
-
-    async function matterRoll(startPoint: { x: number; y: number }, startGeometry: OutletGeometry) {
-      const engine = Matter.Engine.create({ enableSleeping: false });
-      engine.gravity.x = 0;
-      engine.gravity.y = 1.08;
-      const radius = startGeometry.r;
-      const trayBody = Matter.Bodies.rectangle(
-        startGeometry.tray.left + startGeometry.tray.width / 2,
-        startGeometry.trayFloor + 7,
-        Math.max(40, startGeometry.tray.width),
-        14,
-        { isStatic: true, friction: .94, restitution: .12 }
-      );
-      const floorBody = Matter.Bodies.rectangle(
-        innerWidth / 2,
-        startGeometry.floor + 10,
-        innerWidth + 120,
-        20,
-        { isStatic: true, friction: .9, restitution: .18 }
-      );
-      const ball = Matter.Bodies.circle(startPoint.x, startPoint.y - 2, radius, {
-        friction: .82,
-        frictionAir: .022,
-        restitution: .3,
-        density: .0011,
-        slop: .01
-      });
-      Matter.Composite.add(engine.world, [trayBody, floorBody, ball]);
-      Matter.Body.setVelocity(ball, {
-        x: rollDirection * (rollDirection === 0 ? Math.random() * .35 : 2.2 + Math.random() * 1.2),
-        y: -4.2 - Math.random() * 1.4
-      });
-      Matter.Body.setAngularVelocity(ball, rollDirection === 0
-        ? (Math.random() - .5) * .28
-        : rollDirection * (.24 + Math.random() * .16));
-      const started = performance.now();
-      let previous = started;
-      let frame = 0;
-      let finished = false;
-      let floorContactPlayed = false;
-      const onCollision = (event: Matter.IEvent<Matter.Engine>) => {
-        const pairs = (event as unknown as Matter.IEventCollision<"collisionStart">).pairs ?? [];
-        if (pairs.some(pair => pair.bodyA === ball || pair.bodyB === ball)) {
-          if (!floorContactPlayed && pairs.some(pair =>
-            (pair.bodyA === ball && pair.bodyB === floorBody) ||
-            (pair.bodyB === ball && pair.bodyA === floorBody)
-          )) {
-            floorContactPlayed = true;
-            sound("impact");
-          }
-          vibrate(4);
-        }
-      };
-      const cleanup = () => {
-        if (frame) cancelAnimationFrame(frame);
-        Matter.Events.off(engine, "collisionStart", onCollision);
-        Matter.Composite.clear(engine.world, false);
-        Matter.Engine.clear(engine);
-      };
-      const projectPosition = (elapsed: number, x: number, y: number) => {
-        const progress = Math.min(1, elapsed / 1650);
-        const easedProgress = progress * progress * (3 - 2 * progress);
-        const easedApproach = easedProgress * rollRoute.depth;
-        const scale = 1 + easedApproach * .42;
-        return {
-          x: clamp(x + rollDirection * easedApproach * 18, startGeometry.safeLeft, startGeometry.safeRight),
-          y: clamp(y + easedApproach * Math.min(72, innerHeight * .09), radius * scale + 10, innerHeight - radius * scale - 18),
-          scale
-        };
-      };
-      const result = await new Promise<{ x: number; y: number; angle: number }>(resolve => {
-        const finish = () => {
-          if (finished) return;
-          finished = true;
-          const projected = projectPosition(performance.now() - started, ball.position.x, ball.position.y);
-          cleanup();
-          resolve({ x: projected.x, y: projected.y, angle: ball.angle });
-        };
-        Matter.Events.on(engine, "collisionStart", onCollision);
-        const step = (now: number) => {
-          if (run !== state.run || disposed) { finish(); return; }
-          const delta = Math.min(34, Math.max(8, now - previous));
-          previous = now;
-          Matter.Engine.update(engine, delta);
-          const x = clamp(ball.position.x, startGeometry.safeLeft, startGeometry.safeRight);
-          const y = Math.min(ball.position.y, innerHeight - radius - 18);
-          if (ball.position.x !== x) Matter.Body.setPosition(ball, { x, y: ball.position.y });
-          const elapsed = now - started;
-          const projected = projectPosition(elapsed, x, y);
-          setHero(projected.x, projected.y, startGeometry.size, rotation + ball.angle * 180 / Math.PI, {
-            scale: projected.scale,
-            pitch: 8 + Math.sin(Math.PI * Math.min(1, elapsed / 1650)) * 18,
-            yaw: rollDirection * (6 + (projected.scale - 1) * 31),
-            perspective: 560
-          });
-          const settled = elapsed > 1250 && Math.abs(ball.velocity.x) < .18 && Math.abs(ball.velocity.y) < .18;
-          if (elapsed >= 2600 || settled) finish();
-          else frame = requestAnimationFrame(step);
-        };
-        frame = requestAnimationFrame(step);
-      });
-      return result;
-    }
-
-    let g = geometry(), p = point(g);
-    ui.heroCapsule.style.setProperty("--capsule", capsulePaint);
-    ui.heroCapsule.classList.remove("split");
-    Object.assign(ui.heroCapsule.style, { opacity: "1", filter: "brightness(.5)", clipPath: "none" });
-    ui.revealLayer.classList.remove("focused");
-    ui.revealLayer.hidden = false;
-    ui.revealLayer.setAttribute("aria-hidden", "false");
-    ui.revealWord.classList.remove("visible");
-    maskOpening(g); setHero(p.x, p.y, g.size * .58, rotation);
-    ui.outlet.classList.add("is-open");
-    await wait(100, run);
-    // 1. Only the outlet's dark opening can reveal the ball while it is inside.
-    await moveTo(g => ({ x: g.hole.left + g.hole.width * .38, y: g.hole.bottom - g.r - 2 }),
-      { duration: 220, fromScale: .58, dark: true, mask: true, easing: "cubic-bezier(.35,0,.7,1)" });
-    ui.revealLayer.style.clipPath = "none";
-
-    // 2. One small hop clears the front lip, then the ball rolls along the tray.
-    sound("eject"); vibrate([15, 35, 12]);
-    await moveTo(g => ({
-      x: clamp(g.hole.left + g.hole.width * .5 + rollDirection * Math.min(g.tray.width * .16, g.size * .55), g.tray.left + g.r, g.tray.right - g.r),
-      y: g.trayFloor - g.r
-    }),
-      { duration: 190, ballistic: true, rise: g => Math.min(8, g.size * .2) });
-    sound("tray"); vibrate(7);
-    await moveTo(g => ({ x: g.edgeX, y: g.trayFloor - g.r }),
-      { duration: 250, easing: "cubic-bezier(.3,.2,.65,1)" });
-
-    // Matter.js handles the tray edge, gravity, bounces and friction so the
-    // capsule settles from contact instead of following a rigid keyframe path.
-    g = geometry();
-    const trayPoint = point(g);
-    const rolled = await matterRoll(trayPoint, g);
-    point = () => ({ x: rolled.x, y: rolled.y });
-    rotation += rolled.angle * 180 / Math.PI;
-    await wait(80, run);
-
-    // Preserve the current central enlargement, anticipation, split, and result.
-    phase("reveal");
-    ui.revealLayer.style.clipPath = "none";
-    ui.heroCapsule.style.clipPath = "none";
-    ui.revealLayer.classList.add("focused");
-    ui.scene.setAttribute("aria-busy", "true");
-    const restingPoint = point;
-    const restingRotation = ((rotation % 360) + 360) % 360;
-    const ticketFacing = [0, -7, 7][Math.floor(Math.random() * 3)];
-    ui.revealedTicket.style.setProperty("--ticket-angle", ticketFacing - restingRotation + "deg");
-    // This equivalent angle prevents a long reverse spin before the 360-degree resting pose.
-    g = geometry(); p = restingPoint(g); setHero(p.x, p.y, g.size, restingRotation);
-    await animate(ui.heroCapsule, () => {
-      const g = geometry(), p = restingPoint(g), target = revealCenter(), large = Math.min(190, innerWidth * .4);
-      return [
-        pose(p.x, p.y, g.size, restingRotation),
-        pose(target.x + 8, target.y - 18, large * 1.08, restingRotation + 22, { offset: .78 }),
-        pose(target.x, target.y, large, restingRotation + 360)
-      ];
-    }, 500, run);
-    vibrate(result.type === "gold" ? [22, 35, 22] : 22);
-    await anticipateOpening(run, restingRotation + 360);
-    ui.revealName.textContent = result.type === "none" ? "+1 pt" : result.title;
-    ui.revealedTicket?.classList.toggle("gold", result.type === "gold");
-    ui.revealWord.textContent = result.type === "gold" ? "大当たり！" : result.type === "none" ? "はずれ" : "引換券を獲得";
-    ui.revealLayer.classList.remove("opening-flash");
-    void ui.revealLayer.offsetWidth;
-    ui.revealLayer.classList.add("opening-flash");
-    ui.heroCapsule.classList.add("split"); ui.revealWord.classList.add("visible");
-    sound("open");
-    vibrate([14, 25, 14]);
-    ui.liveRegion.textContent = result.title;
-    // The reward becomes visible as the opaque opening flash starts to fade.
-    const revealCueDelay = reduceMotion ? 0 : 680;
-    if (revealCueDelay) await wait(revealCueDelay, run);
-    if (!state.skip) sound(result.type === "gold" ? "rare" : result.type === "none" ? "miss" : "win");
-    await wait(4000 - revealCueDelay, run);
-    showResult(result);
   }
   function saveResult(result: DrawResult) {
     state.refundDue = false;
-    if (result.type === "none") { points(1); state.claimed = true; }
-    else {
-      state.tickets.unshift({ ...result, obtained: new Date().toISOString() });
-      state.tickets = state.tickets.slice(0, 100); saveTickets();
-      ui.collectionCount.textContent = String(state.tickets.length);
+    if (result.type === "none") {
+      points(1);
+      return;
     }
+    const type = result.type;
+    if (type !== "gold" && type !== "normal") return;
+
+    state.tickets.unshift({ ...result, type, obtained: new Date().toISOString() });
+    state.tickets = state.tickets.slice(0, 100);
+    saveTickets();
+    ui.collectionCount.textContent = String(state.tickets.length);
   }
   function showResult(result: DrawResult) {
     if (state.phase === "result") return;
-    saveResult(result); hideReveal(); phase("result");
-    ui.resultTitle.textContent = result.type === "none" ? "+1 ptを加算しました" : "チケットを保存しました";
-    ui.resultKind.textContent = result.type === "gold" ? "大当たり" : result.type === "none" ? "はずれ" : "引換券を獲得";
-    ui.resultStore.textContent = result.type === "none" ? "次のガチャに使えます" : result.store;
-    ui.resultExpiry.textContent = result.type === "none" ? "" : "チケット一覧に保存 · 有効期限 " + result.expiry;
+    saveResult(result);
+    hideReveal();
+    phase("result");
+    const isPointReward = result.type === "none";
+    const isNoReward = result.type === "miss";
+    const isPrize = !isPointReward && !isNoReward;
+    ui.resultTitle.textContent = isPointReward
+      ? "+1 ptを加算しました"
+      : isNoReward ? "景品はありませんでした" : "チケットを保存しました";
+    ui.resultKind.textContent = result.type === "gold"
+      ? "大当たり"
+      : isPointReward ? "はずれ・+1 pt" : isNoReward ? "はずれ" : "引換券を獲得";
+    ui.resultStore.textContent = result.store;
+    ui.resultExpiry.textContent = isPrize ? "チケット一覧に保存 · 有効期限 " + result.expiry : "";
     ui.resultTicket.classList.toggle("gold", result.type === "gold");
-    ui.resultCollectionButton.hidden = result.type === "none";
-    state.returnFocus = ui.coinButton;
+    ui.resultCollectionButton.hidden = !isPrize;
     ui.resultDialog.showModal();
     if (!state.skip) sound("result");
     requestAnimationFrame(() => ui.closeResultButton.focus({ preventScroll: true }));
   }
   function finishResult() {
     if (state.phase !== "result") return;
-    ui.resultDialog.close(); state.result = null; state.skip = false; phase("idle"); setTurn(0); pile.refill(refillColor); say("");
+    ui.resultDialog.close();
+    state.result = null;
+    state.skip = false;
+    phase("idle");
+    setTurn(0);
+    pile.refill(refillColor);
+    say("");
     ui.coinButton.focus({ preventScroll: true });
   }
   on(ui.closeResultButton, "click", finishResult);
-  on(ui.resultDialog, "cancel", e => { e.preventDefault(); finishResult(); });
-  on(ui.againButton, "click", () => { finishResult(); spawnCoin().catch(() => { }); });
+  on(ui.resultDialog, "cancel", e => {
+    e.preventDefault();
+    finishResult();
+  });
+  on(ui.againButton, "click", () => {
+    finishResult();
+    coin.spawn().catch(() => {});
+  });
   function openCollection() {
     ui.collectionList.replaceChildren();
     if (!state.tickets.length) {
-      const p = document.createElement("p"); p.textContent = "まだ引換券はありません。";
-      p.className = "collection-empty"; ui.collectionList.appendChild(p);
+      const emptyMessage = document.createElement("p");
+      emptyMessage.textContent = "まだ引換券はありません。";
+      emptyMessage.className = "collection-empty";
+      ui.collectionList.appendChild(emptyMessage);
     }
     for (const ticket of state.tickets) {
-      const row = document.createElement("article"); row.className = "saved-ticket";
-      const title = document.createElement("strong"), store = document.createElement("p"), expiry = document.createElement("p");
-      title.textContent = ticket.title; store.textContent = ticket.store; expiry.textContent = "有効期限 " + ticket.expiry;
-      row.append(title, store, expiry); ui.collectionList.appendChild(row);
+      const row = document.createElement("article");
+      row.className = "saved-ticket";
+      const title = document.createElement("strong");
+      const store = document.createElement("p");
+      const expiry = document.createElement("p");
+      title.textContent = ticket.title;
+      store.textContent = ticket.store;
+      expiry.textContent = "有効期限 " + ticket.expiry;
+      row.append(title, store, expiry);
+      ui.collectionList.appendChild(row);
     }
     ui.collectionDialog.showModal();
     requestAnimationFrame(() => ui.closeCollectionButton.focus({ preventScroll: true }));
@@ -1059,51 +510,94 @@ export function initializeGacha(): () => void {
   });
   on(ui.skipButton, "click", () => {
     if (ui.skipButton.disabled) return;
-    state.skip = true; ui.skipButton.disabled = true;
+    state.skip = true;
+    ui.skipButton.disabled = true;
     pendingWaits.forEach(finish => finish());
-    state.animations.forEach(a => { try { a.finish(); } catch { } });
+    state.animations.forEach(animation => {
+      try {
+        animation.finish();
+      } catch {
+        // The browser may reject finishing an animation that just completed.
+      }
+    });
   });
   on(ui.settingsButton, "click", () => {
-    const open = ui.settingsPanel.hidden; ui.settingsPanel.hidden = !open; ui.settingsButton.setAttribute("aria-expanded", String(open));
+    const open = ui.settingsPanel.hidden;
+    ui.settingsPanel.hidden = !open;
+    ui.settingsButton.setAttribute("aria-expanded", String(open));
   });
   on(document, "pointerdown", e => {
     if (e.target instanceof Node && !ui.settingsPanel.hidden && !ui.settingsPanel.contains(e.target) && !ui.settingsButton.contains(e.target)) {
-      ui.settingsPanel.hidden = true; ui.settingsButton.setAttribute("aria-expanded", "false");
+      ui.settingsPanel.hidden = true;
+      ui.settingsButton.setAttribute("aria-expanded", "false");
     }
   });
   on(document, "keydown", e => {
     if (e.key !== "Escape") return;
-    if (["charging", "coin"].includes(state.phase)) { cancelCoin(); return; }
-    if (!ui.settingsPanel.hidden) { ui.settingsPanel.hidden = true; ui.settingsButton.setAttribute("aria-expanded", "false"); ui.settingsButton.focus(); }
+    if (["charging", "coin"].includes(state.phase)) {
+      coin.cancel();
+      return;
+    }
+    if (!ui.settingsPanel.hidden) {
+      ui.settingsPanel.hidden = true;
+      ui.settingsButton.setAttribute("aria-expanded", "false");
+      ui.settingsButton.focus();
+    }
   });
   ui.soundToggle.checked = state.sound;
-  on(ui.soundToggle, "change", () => { state.sound = ui.soundToggle.checked; preferences.write("sound", state.sound); audio.update(); if (state.sound) sound("click"); });
+  on(ui.soundToggle, "change", () => {
+    state.sound = ui.soundToggle.checked;
+    preferences.write("sound", state.sound);
+    audio.update();
+    if (state.sound) sound("click");
+  });
   ui.volume.value = String(state.volume);
-  on(ui.volume, "input", () => { state.volume = Number(ui.volume.value); preferences.write("volume", state.volume); audio.update(); });
+  on(ui.volume, "input", () => {
+    state.volume = Number(ui.volume.value);
+    preferences.write("volume", state.volume);
+    audio.update();
+  });
   ui.collectionCount.textContent = String(state.tickets.length);
   on(ui.collectionButton, "click", () => {
-    ui.settingsPanel.hidden = true; ui.settingsButton.setAttribute("aria-expanded", "false"); openCollection();
+    ui.settingsPanel.hidden = true;
+    ui.settingsButton.setAttribute("aria-expanded", "false");
+    openCollection();
   });
   on(ui.closeCollectionButton, "click", () => ui.collectionDialog.close());
   on(ui.collectionDialog, "close", () => ui.settingsButton.focus({ preventScroll: true }));
   if (new URLSearchParams(location.search).get("debug") === "1") ui.debugPanel.hidden = false;
   on(ui.resetButton, "click", () => {
-    ++state.run; state.request?.abort(); pile.stopMix(); hideReveal(); hideCoin();
-    ui.resultDialog.close(); ui.machine.classList.remove("cranking");
-    state.points = 120; state.refundDue = false; state.tickets = []; saveTickets(); ui.collectionCount.textContent = "0";
-    points(0); setTurn(0); phase("idle"); say(""); pile.refill(refillColor);
+    ++state.run;
+    state.request?.abort();
+    pile.stopMix();
+    hideReveal();
+    coin.hide();
+    ui.resultDialog.close();
+    ui.machine.classList.remove("cranking");
+    state.points = 120;
+    state.refundDue = false;
+    state.tickets = [];
+    saveTickets();
+    ui.collectionCount.textContent = "0";
+    points(0);
+    setTurn(0);
+    phase("idle");
+    say("");
+    pile.refill(refillColor);
   });
   on(window, "resize", () => {
-    if (state.phase === "charging") {
-      const p = coinChargePoint(); coinPosition(p.x,p.y); buildCoinEdge();
+    coin.resize();
+    if (state.phase === "reveal") {
+      const center = revealCenter();
+      const size = Math.min(190, innerWidth * .4) + "px";
+      // Resizing must preserve the shell rotation used to orient the ticket.
+      Object.assign(ui.heroCapsule.style, {
+        left: center.x + "px",
+        top: center.y + "px",
+        width: size,
+        height: size,
+      });
     }
-    if (state.phase === "coin") {
-      const center = coinDock();
-      coinPosition(center.x, center.y);
-      layoutCoinGuide();
-      buildCoinEdge();
-    }
-    if (state.phase === "reveal") { const p = revealCenter(); setHero(p.x,p.y,Math.min(190,innerWidth*.4),360); }
   });
 
   points(0); phase("idle"); setTurn(0);
@@ -1117,7 +611,7 @@ export function initializeGacha(): () => void {
     cancelAnimationFrame(autoTurnFrame);
     clearTimeout(toastTimer);
     hideReveal();
-    hideCoin();
+    coin.hide();
     pile.destroy();
     ui.coinEnergy.replaceChildren();
     ui.coinEdge.replaceChildren();
@@ -1128,7 +622,7 @@ export function initializeGacha(): () => void {
     ui.toast.hidden = true;
     ui.machine.classList.remove("cranking");
     balance.classList.remove("spent");
-    ui.coinGesture.getAnimations({subtree:true}).forEach(animation => animation.cancel());
+    ui.coinGesture.getAnimations({ subtree: true }).forEach(animation => animation.cancel());
     document.body.dataset.phase = "idle";
     document.body.classList.remove("dragging");
     document.body.style.overflow = "";

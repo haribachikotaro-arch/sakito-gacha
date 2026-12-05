@@ -1,23 +1,29 @@
-/* Capsule pile in a rectangular chamber. No external physics dependency. */
 import type { CapsuleColor } from "./types";
 
 const WIDTH = 240;
 const HEIGHT = 270;
 const STEP = 1 / 60;
 const CAPSULE_COUNT = 18;
+// Keep the existing overall prize rate while splitting misses into two outcomes.
 const COLORS: Array<{ name: CapsuleColor; value: string }> = [
   { name: "gold", value: "#f2c552" },
-  { name: "black", value: "#22b99d" },
-  { name: "black", value: "#ee6f79" },
-  { name: "black", value: "#4b9fe8" },
-  { name: "black", value: "#a56de2" },
-  { name: "black", value: "#72b95a" },
-  { name: "black", value: "#f09945" },
-  { name: "black", value: "#e665ad" },
-  { name: "black", value: "#42bdd4" },
-  { name: "black", value: "#e4c94f" },
-  { name: "black", value: "#6f83e8" },
-  { name: "gray", value: "#b8c0c0" }
+  { name: "gold", value: "#e4c94f" },
+  { name: "purple", value: "#a56de2" },
+  { name: "purple", value: "#8f77cc" },
+  { name: "purple", value: "#c66bb2" },
+  { name: "red", value: "#ee6f79" },
+  { name: "blue", value: "#4b9fe8" },
+  { name: "blue", value: "#42bdd4" },
+  { name: "blue", value: "#6f83e8" },
+  { name: "orange", value: "#f09945" },
+  { name: "orange", value: "#d28b45" },
+  { name: "green", value: "#72b95a" },
+  { name: "green", value: "#22b99d" },
+  { name: "green", value: "#639263" },
+  { name: "gray", value: "#b8c0c0" },
+  { name: "gray", value: "#aeb8b4" },
+  { name: "black", value: "#343837" },
+  { name: "black", value: "#2b302e" },
 ];
 
 function rgb(hex: string) {
@@ -34,10 +40,22 @@ function shade(hex: string, amount: number) {
 }
 
 export interface CapsuleBall {
-  x: number; y: number; r: number; vx: number; vy: number;
-  angle: number; spin: number; color: string; colorName: CapsuleColor; weight: number;
+  x: number;
+  y: number;
+  r: number;
+  vx: number;
+  vy: number;
+  angle: number;
+  spin: number;
+  color: string;
+  colorName: CapsuleColor;
+  weight: number;
 }
-interface SettlePoint { start: number; angle: number; end: number; }
+interface SettlePoint {
+  start: number;
+  angle: number;
+  end: number;
+}
 
 export class CapsulePile {
   readonly canvas: HTMLCanvasElement;
@@ -87,7 +105,11 @@ export class CapsulePile {
     }
     // Simulate before first paint: the first frame is a supported pile.
     for (let frame = 0; frame < 300; frame += 1) this.step(STEP);
-    this.balls.forEach((ball) => { ball.vx = 0; ball.vy = 0; ball.spin = 0; });
+    this.balls.forEach((ball) => {
+      ball.vx = 0;
+      ball.vy = 0;
+      ball.spin = 0;
+    });
 
     this.resizeObserver = typeof ResizeObserver === "function" ? new ResizeObserver(this.resize) : null;
     if (this.resizeObserver) this.resizeObserver.observe(canvas);
@@ -146,12 +168,6 @@ export class CapsulePile {
     this.frame = requestAnimationFrame(this.tick);
   }
 
-  startMix() {
-    if (this.destroyed) return;
-    // Legacy callers may wake the pile; only turnBy() supplies mechanical motion.
-    this.wake();
-  }
-
   turnBy(deltaDegrees: number) {
     if (this.destroyed || !Number.isFinite(deltaDegrees) || deltaDegrees === 0) return;
     const delta = Math.max(-90, Math.min(90, deltaDegrees));
@@ -174,7 +190,10 @@ export class CapsulePile {
     this.driveSettling = .35;
     this.settlePath = null;
     this.resting = false;
-    this.balls.forEach((ball) => { ball.vx *= .15; ball.spin *= .15; });
+    this.balls.forEach((ball) => {
+      ball.vx *= .15;
+      ball.spin *= .15;
+    });
     this.elapsed = 0;
     this.calmFrames = 0;
     this.wake();
@@ -186,14 +205,20 @@ export class CapsulePile {
     this.balls.forEach((ball, index) => {
       if (color && ball.colorName !== color) return;
       const score = (HEIGHT - ball.y - ball.r) * 2 + Math.abs(ball.x - WIDTH / 2) * .65;
-      if (score < bestScore) { bestScore = score; bestIndex = index; }
+      if (score < bestScore) {
+        bestScore = score;
+        bestIndex = index;
+      }
     });
     if (bestIndex >= 0) return bestIndex;
     let fallbackIndex = 0;
     let fallbackScore = Infinity;
     this.balls.forEach((ball, index) => {
       const score = (HEIGHT - ball.y - ball.r) * 2 + Math.abs(ball.x - WIDTH / 2) * .65;
-      if (score < fallbackScore) { fallbackScore = score; fallbackIndex = index; }
+      if (score < fallbackScore) {
+        fallbackScore = score;
+        fallbackIndex = index;
+      }
     });
     return fallbackIndex;
   }
@@ -208,7 +233,7 @@ export class CapsulePile {
 
   randomColor(): CapsuleColor {
     if (!this.balls.length) return "gray";
-    return this.balls[Math.floor(Math.random() * this.balls.length)]?.colorName ?? "gray";
+    return this.balls[Math.floor(Math.random() * this.balls.length)].colorName;
   }
 
   selectedPaint(): string | null {
@@ -423,7 +448,11 @@ export class CapsulePile {
     if (!this.mixing && (this.resting || this.calmFrames > 50 || this.elapsed > 8)) {
       // Final relaxation removes tiny solver residuals before sleeping.
       for (let frame = 0; frame < 45; frame += 1) this.step(STEP);
-      this.balls.forEach((ball) => { ball.vx = 0; ball.vy = 0; ball.spin = 0; });
+      this.balls.forEach((ball) => {
+        ball.vx = 0;
+        ball.vy = 0;
+        ball.spin = 0;
+      });
       this.draw();
       this.lastTime = 0;
       return;
@@ -454,7 +483,8 @@ export class CapsulePile {
       const radius = index % 4 < 2 ? 91 : 86;
       const x = Math.cos(angle) * radius;
       const y = Math.sin(angle) * radius;
-      if (!index) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      if (!index) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
     }
     ctx.closePath();
     ctx.fill();

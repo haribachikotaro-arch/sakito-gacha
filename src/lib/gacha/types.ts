@@ -1,18 +1,22 @@
 export type Phase = "idle" | "charging" | "coin" | "throwing"
   | "ready" | "turning" | "drawing" | "ejecting" | "reveal" | "result" | "error";
 
-export type PrizeKind = "gold" | "normal" | "none";
+export type PrizeKind = "gold" | "normal";
+export type DrawKind = PrizeKind | "none" | "miss";
 export type CapsuleColor = "gold" | "black" | "gray" | "blue" | "orange" | "green" | "red" | "purple";
 
 export interface DrawResult {
-  type: PrizeKind;
+  type: DrawKind;
   color: CapsuleColor;
   title: string;
   store: string;
   expiry: string;
 }
 
-export interface SavedTicket extends DrawResult { obtained?: string; }
+export interface SavedTicket extends Omit<DrawResult, "type"> {
+  type: PrizeKind;
+  obtained?: string;
+}
 
 export interface CoinPointer {
   id: number;
@@ -35,8 +39,6 @@ export interface GachaState {
   refundDue: boolean;
   animations: Set<Animation>;
   request: AbortController | null;
-  returnFocus: HTMLElement | null;
-  claimed: boolean;
   autoTurning: boolean;
 }
 

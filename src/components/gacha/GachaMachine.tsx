@@ -4,7 +4,9 @@ export function GachaMachine() {
       <div className="scene" id="scene">
         <div className="ground" aria-hidden="true"></div>
         <div className="machine" id="machine" aria-label="角型ケースのガチャ本体">
-          <div className="case-roof" aria-hidden="true"><span className="roof-name">SAKITO</span></div>
+          <div className="case-roof" aria-hidden="true">
+            <span className="roof-name">SAKITO</span>
+          </div>
           <div className="glass-case" id="glassCase">
             <canvas id="capsuleCanvas" aria-label="ケースの底に積み重なったカプセル"></canvas>
             <div className="glass-shine" aria-hidden="true"></div>
@@ -13,20 +15,37 @@ export function GachaMachine() {
           <div className="case-collar" aria-hidden="true"></div>
           <div className="cabinet">
             <div className="cabinet-top" aria-hidden="true"></div>
-            <i className="screw screw-left" aria-hidden="true"></i><i className="screw screw-right" aria-hidden="true"></i>
+            <i className="screw screw-left" aria-hidden="true"></i>
+            <i className="screw screw-right" aria-hidden="true"></i>
 
             <div className="handle-mount">
-              <button type="button" className="handle" id="handle" disabled aria-label="コイン投入後にレバーが自動で回転します">
-                <span className="handle-dial" aria-hidden="true"><span className="handle-grip"></span><span className="handle-pin"></span></span>
+              <button
+                type="button"
+                className="handle"
+                id="handle"
+                disabled
+                aria-label="コイン投入後にレバーが自動で回転します"
+              >
+                <span className="handle-dial" aria-hidden="true">
+                  <span className="handle-grip"></span>
+                  <span className="handle-pin"></span>
+                </span>
               </button>
-              <button type="button" className="coin-slot" id="coinSlot" aria-label="レバー上端のアーチ型コイン投入口。キーボードではEnterでコインを投げる">
+              <button
+                type="button"
+                className="coin-slot"
+                id="coinSlot"
+                aria-label="レバー上端のアーチ型コイン投入口。キーボードではEnterでコインを投げる"
+              >
                 <span className="slot-hood" aria-hidden="true"></span>
                 <span className="slot-lip" aria-hidden="true"></span>
                 <span className="slot-slit" aria-hidden="true"></span>
               </button>
             </div>
             <div className="outlet-frame" aria-hidden="true">
-              <div className="outlet" id="outlet"><span className="outlet-flap" id="outletFlap"></span></div>
+              <div className="outlet" id="outlet">
+                <span className="outlet-flap" id="outletFlap"></span>
+              </div>
               <div className="outlet-tray"></div>
             </div>
             <div className="cabinet-foot" aria-hidden="true"></div>
@@ -42,7 +61,11 @@ export function GachaMachine() {
           <li data-step="eject">排出</li>
         </ol>
         <p className="status" id="statusText" role="status" aria-live="polite"> </p>
-        <button className="coin-action" id="coinButton" type="button"><span className="small-coin" aria-hidden="true">S</span><span id="coinButtonLabel">コインを使う</span><span className="button-cost">10 pt</span></button>
+        <button className="coin-action" id="coinButton" type="button">
+          <span className="small-coin" aria-hidden="true">S</span>
+          <span id="coinButtonLabel">コインを使う</span>
+          <span className="button-cost">10 pt</span>
+        </button>
         <button className="cancel-action" id="cancelCoinButton" type="button" hidden>やめる</button>
       </div>
     </main>

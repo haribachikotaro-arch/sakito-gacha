@@ -1,8 +1,11 @@
 import { CapsulePile } from "./capsule-pile";
+import { createGachaAudio } from "./audio";
+import { createCoinDropAnimation, getConvergenceFrame } from "./charge-motion";
+import { capsulePalette, prizeTemplates } from "./catalog";
 import { getGachaElements } from "./elements";
 import { preferences, readTickets, isRecord, isPrizeKind } from "./preferences";
 import Matter from "matter-js";
-import type { CapsuleColor, DrawResult, GachaState, Phase, PrizeKind } from "./types";
+import type { CapsuleColor, DrawResult, GachaState, Phase } from "./types";
 
 type FrameSource = Keyframe[] | (() => Keyframe[]);
 
@@ -24,6 +27,7 @@ export function initializeGacha(): () => void {
   let autoTurnFrame = 0;
   let energyFrame = 0;
   let energyCanvas: HTMLCanvasElement | null = null;
+  let stopChargeSound: (() => void) | undefined;
   const pendingWaits = new Set<() => void>();
 
   function on<K extends keyof GlobalEventHandlersEventMap>(
@@ -39,7 +43,7 @@ export function initializeGacha(): () => void {
     sound: typeof savedSound === "boolean" ? savedSound : true,
     volume: typeof savedVolume === "number" ? savedVolume : 40,
     progress: 0, coinPointer: null, run: 0, result: null, skip: false,
-    refundDue: false, audioContext: null, master: null, animations: new Set(), request: null,
+    refundDue: false, animations: new Set(), request: null,
     returnFocus: null, claimed: false,
     autoTurning: false
   };
@@ -51,15 +55,6 @@ export function initializeGacha(): () => void {
   preferences.remove("motion");
   const pile = new CapsulePile(ui.capsuleCanvas);
   let refillColor: CapsuleColor = "black";
-  const palette: Record<CapsuleColor, string> = {
-    gold: "#d4a944", black: "#242923", gray: "#969c98",
-    blue: "#6194b5", orange: "#d28b45", green: "#639263", red: "#bd6953", purple: "#9680ac"
-  };
-  const templates: Record<PrizeKind, Omit<DrawResult, "expiry">> = {
-    gold: { type: "gold", color: "gold", title: "KITランチ引換券", store: "ラテラ" },
-    normal: { type: "normal", color: "black", title: "ドリンク券", store: "KITカフェテリア" },
-    none: { type: "none", color: "gray", title: "+1 pt", store: "+1 pt" }
-  };
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   function toast(text: string) {
     clearTimeout(toastTimer); ui.toast.textContent = text; ui.toast.hidden = false;
@@ -113,113 +108,8 @@ export function initializeGacha(): () => void {
     if (change) { void ui.pointsValue.offsetWidth; balance.classList.add("spent"); }
   }
   function vibrate(value: number | number[]) { if (navigator.vibrate) navigator.vibrate(value); }
-  function audio() {
-    if (!state.sound) return null;
-    try {
-      if (!state.audioContext || !state.master) {
-        const Audio = window.AudioContext || window.webkitAudioContext;
-        if (!Audio) return null;
-        state.audioContext = new Audio(); state.master = state.audioContext.createGain();
-        const compressor = state.audioContext.createDynamicsCompressor();
-        compressor.threshold.value = -16;
-        compressor.knee.value = 18;
-        compressor.ratio.value = 3.2;
-        compressor.attack.value = .004;
-        compressor.release.value = .18;
-        const room = state.audioContext.createConvolver();
-        const tail = state.audioContext.createGain();
-        const impulseLength = Math.floor(state.audioContext.sampleRate * .24);
-        const impulse = state.audioContext.createBuffer(1, impulseLength, state.audioContext.sampleRate);
-        const impulseSamples = impulse.getChannelData(0);
-        for (let index = 0; index < impulseLength; index += 1) {
-          const t = index / impulseLength;
-          impulseSamples[index] = (Math.random() * 2 - 1) * Math.pow(1 - t, 3.8);
-        }
-        room.buffer = impulse;
-        tail.gain.value = .12;
-        state.master.connect(compressor);
-        state.master.connect(room);
-        room.connect(tail);
-        tail.connect(compressor);
-        compressor.connect(state.audioContext.destination);
-      }
-      if (!state.master) return null;
-      state.master.gain.value = state.volume / 100 * .18;
-      if (state.audioContext.state === "suspended") state.audioContext.resume().catch(() => { });
-      return state.audioContext;
-    } catch { return null; }
-  }
-  function tone(freq: number, duration = .1, offset = 0, type: OscillatorType = "triangle", power = .45) {
-    const ctx = audio(); if (!ctx || !state.master) return;
-    const osc = ctx.createOscillator(), gain = ctx.createGain(), t = ctx.currentTime + offset;
-    osc.type = type; osc.frequency.setValueAtTime(freq, t);
-    gain.gain.setValueAtTime(.001, t); gain.gain.exponentialRampToValueAtTime(power, t + .008);
-    gain.gain.exponentialRampToValueAtTime(.001, t + duration);
-    osc.connect(gain); gain.connect(state.master); osc.start(t); osc.stop(t + duration + .03);
-  }
-  function sweep(from: number, to: number, duration: number, offset = 0, type: OscillatorType = "sine", power = .18) {
-    const ctx = audio(); if (!ctx || !state.master) return;
-    const osc = ctx.createOscillator(), gain = ctx.createGain(), t = ctx.currentTime + offset;
-    osc.type = type; osc.frequency.setValueAtTime(from, t); osc.frequency.linearRampToValueAtTime(to, t + duration);
-    gain.gain.setValueAtTime(.001, t); gain.gain.exponentialRampToValueAtTime(power, t + .012);
-    gain.gain.exponentialRampToValueAtTime(.001, t + duration);
-    osc.connect(gain); gain.connect(state.master); osc.start(t); osc.stop(t + duration + .03);
-  }
-  function noise(duration: number, offset = 0, power = .14, filterType: BiquadFilterType = "lowpass", cutoff = 1800) {
-    const ctx = audio(); if (!ctx || !state.master) return;
-    const length = Math.max(1, Math.floor(ctx.sampleRate * duration));
-    const buffer = ctx.createBuffer(1, length, ctx.sampleRate), samples = buffer.getChannelData(0);
-    for (let i = 0; i < length; i += 1) samples[i] = (Math.random() * 2 - 1) * (1 - i / length * .34);
-    const source = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), gain = ctx.createGain(), t = ctx.currentTime + offset;
-    source.buffer = buffer; filter.type = filterType; filter.frequency.setValueAtTime(cutoff, t);
-    gain.gain.setValueAtTime(.001, t); gain.gain.exponentialRampToValueAtTime(power, t + .006);
-    gain.gain.exponentialRampToValueAtTime(.001, t + duration);
-    source.connect(filter); filter.connect(gain); gain.connect(state.master);
-    source.start(t); source.stop(t + duration + .025);
-  }
-  function sound(name: "charge" | "converge" | "goldFill" | "burst" | "pull" | "tension" | "latch" | "toss" | "coin" | "metal" | "click" | "motor" | "roll" | "impact" | "eject" | "shake" | "open" | "rare" | "win" | "miss") {
-    if (name === "charge") { sweep(90, 260, .48, 0, "sawtooth", .14); noise(.2, .02, .12, "lowpass", 460); }
-    if (name === "converge") {
-      for (let i = 0; i < 7; i += 1) tone(720 + i * 105, .15, i * .095, "sine", .22);
-      noise(.7, 0, .08, "highpass", 1500);
-    }
-    if (name === "goldFill") {
-      [392, 494, 587, 784, 988].forEach((freq, i) => tone(freq, .24, i * .28, "sine", .28));
-      sweep(180, 540, 1.35, 0, "triangle", .08);
-    }
-    if (name === "burst") {
-      noise(.38, 0, .2, "highpass", 2300); sweep(240, 1050, .42, 0, "sine", .2);
-      [784, 1047, 1568].forEach((freq, i) => tone(freq, .32, .06 + i * .07, "sine", .35));
-    }
-    if (name === "pull") { sweep(310, 115, .18, 0, "triangle", .21); noise(.09, .03, .12, "lowpass", 900); }
-    if (name === "tension") { sweep(220, 465, .2, 0, "triangle", .16); tone(620, .1, .12, "sine", .22); }
-    if (name === "latch") { noise(.045, 0, .12, "highpass", 3200); tone(880, .1, .015, "square", .18); tone(1175, .16, .05, "sine", .3); }
-    if (name === "toss") {
-      noise(.28, 0, .2, "bandpass", 1750); sweep(240, 940, .28, 0, "sawtooth", .12);
-      sweep(520, 160, .16, .01, "triangle", .18); tone(780, .08, .02, "sine", .16);
-    }
-    if (name === "coin" || name === "metal") {
-      noise(.1, 0, .18, "highpass", 3400); tone(1420, .16, .01, "sine", .42);
-      tone(930, .22, .055, "triangle", .25); tone(360, .11, .13, "square", .16);
-    }
-    if (name === "click") tone(175, .05, 0, "square", .2);
-    if (name === "motor") {
-      sweep(68, 122, 2.55, 0, "sawtooth", .07);
-      for (let i = 0; i < 8; i += 1) { noise(.075, i * .31, i % 2 ? .11 : .16, "lowpass", 760); tone(i % 3 ? 124 : 92, .09, i * .31, "square", .14); }
-    }
-    if (name === "roll") {
-      noise(.42, 0, .16, "lowpass", 1100);
-      [0, .095, .2, .31].forEach((offset, i) => { tone(170 - i * 22, .08, offset, "square", .16); noise(.035, offset, .12, "bandpass", 2300); });
-      sweep(210, 95, .42, 0, "triangle", .12);
-    }
-    if (name === "impact") { tone(80, .18, 0, "sine", .8); tone(400, .1, 0, "triangle", .2); }
-    if (name === "eject") { noise(.16, 0, .2, "lowpass", 720); tone(230, .16, .02, "triangle", .38); tone(490, .1, .08, "square", .2); }
-    if (name === "shake") { noise(.1, 0, .18, "bandpass", 1250); tone(240, .07, .01, "square", .18); noise(.055, .12, .1, "highpass", 2500); }
-    if (name === "open") { noise(.22, 0, .2, "highpass", 2100); tone(500, .15, .02, "triangle", .28); tone(750, .27, .1, "sine", .24); tone(1000, .35, .22, "sine", .3); }
-    if (name === "rare") { [0, 4, 7, 12].forEach((n, i) => tone(523 * Math.pow(2, n / 12), .45, i * .11, "sine", .45)); }
-    if (name === "win") { [523, 659, 784].forEach((freq, i) => tone(freq, .24, i * .09, "triangle", .34)); }
-    if (name === "miss") { sweep(330, 196, .36, 0, "triangle", .2); tone(147, .3, .13, "sine", .18); }
-  }
+  const audio = createGachaAudio({ enabled: () => state.sound, volume: () => state.volume });
+  const sound = audio.play;
   const cancelled = () => new DOMException("Sequence cancelled", "AbortError");
   function check(run: number) { if (run !== state.run || disposed) throw cancelled(); }
   function motionTime(ms: number) {
@@ -278,6 +168,10 @@ export function initializeGacha(): () => void {
       y: slot.top - radius * 3.0
     };
   }
+  function revealCenter() {
+    const center = coinCenter();
+    return { x: center.x, y: center.y + 22 };
+  }
   function coinTransform(scale = 1, turn = 0, tilt = 0, pitch = 0, perspective = 900) {
     return "translate(-50%,-50%) perspective(" + perspective + "px) rotateX(" + pitch + "deg) rotateY(" + turn + "deg) rotateZ(" + tilt + "deg) scale(" + scale + ")";
   }
@@ -312,7 +206,7 @@ export function initializeGacha(): () => void {
     canvas.style.opacity = "0";
     ui.coinEnergy.replaceChildren(canvas);
   }
-  function drawCoinEnergy(progress: number) {
+  function drawCoinEnergy({ wave, progress: travel, strength, opacity }: ReturnType<typeof getConvergenceFrame>) {
     const canvas = energyCanvas;
     if (!canvas) return;
     const context = canvas.getContext("2d");
@@ -332,25 +226,25 @@ export function initializeGacha(): () => void {
     const centerY = coinRect.top + coinRect.height / 2 - bounds.top;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.clearRect(0, 0, bounds.width, bounds.height);
-    const waveCount = reduceMotion ? 1 : 9;
-    const wavePosition = progress ** 1.62 * waveCount;
-    const wave = Math.min(waveCount - 1, Math.floor(wavePosition));
-    const waveProgress = wavePosition - wave;
-    const strength = waveCount > 1 ? wave / (waveCount - 1) : 0;
-    const waveOpacity = Math.max(0, Math.min(waveProgress * 10, (.94 - waveProgress) * 8, 1));
-    canvas.style.opacity = String(waveOpacity * (.65 + .35 * strength));
+    canvas.style.opacity = String(opacity * (.65 + .35 * strength));
 
-    const rim = coinRect.width * .46;
-    const haloRadius = rim * (1.45 + waveProgress * .48);
+    const rim = Math.min(coinRect.width, coinRect.height) / 2;
+    // Every ray head shares one radius, including rays entering from the corners.
+    const outerRadius = Math.hypot(
+      Math.max(centerX, bounds.width - centerX),
+      Math.max(centerY, bounds.height - centerY),
+    ) + 4;
+    const distance = outerRadius + (rim - outerRadius) * travel;
+    const haloRadius = rim * (1.45 + travel * .48);
     const halo = context.createRadialGradient(centerX, centerY, rim * .7, centerX, centerY, haloRadius);
-    const intensity = waveProgress ** 2 * (.62 + strength * .38);
+    const intensity = travel ** 2 * (.62 + strength * .38);
     halo.addColorStop(0, "rgba(255,240,188," + intensity + ")");
     halo.addColorStop(.3, "rgba(231,171,71," + intensity * .45 + ")");
     halo.addColorStop(1, "rgba(231,171,71,0)");
     context.fillStyle = halo;
     context.fillRect(centerX - haloRadius, centerY - haloRadius, haloRadius * 2, haloRadius * 2);
 
-    const rayCount = 34 + Math.round(strength * 28);
+    const rayCount = 42 + Math.round(strength * 72);
     const gold = `255,${Math.round(192 - 34 * strength)},${Math.round(112 - 60 * strength)}`;
     for (let index = 0; index < rayCount; index += 1) {
       const angle = (index + wave * .37) / rayCount * Math.PI * 2 + Math.sin(index * 4.1 + wave) * .07;
@@ -358,10 +252,6 @@ export function initializeGacha(): () => void {
       const edgeX = dx > 0 ? bounds.width - centerX : -centerX;
       const edgeY = dy > 0 ? bounds.height - centerY : -centerY;
       const edgeDistance = Math.min(Math.abs(edgeX / dx), Math.abs(edgeY / dy));
-      const offset = (index % 5) * .018;
-      const localTime = Math.max(0, (waveProgress - offset) / (1 - offset));
-      const travel = localTime * (.51 + .49 * localTime);
-      const distance = (edgeDistance + 4) * (1 - travel) + rim * .55 * travel;
       const stream = index % 7 === 0;
       const medium = !stream && index % 3 === 0;
       const length = stream
@@ -399,7 +289,7 @@ export function initializeGacha(): () => void {
         context.stroke();
 
         for (let spark = 0; spark < 6; spark++) {
-          const fraction = ((spark + index * .31) / 6 + localTime * 1.3) % 1;
+          const fraction = ((spark + index * .31) / 6 + travel * 1.3) % 1;
           const sparkDistance = distance + (1 - fraction) * length;
           const sparkX = centerX + dx * sparkDistance;
           const sparkY = centerY + dy * sparkDistance;
@@ -413,12 +303,17 @@ export function initializeGacha(): () => void {
     }
 
   }
-  function startCoinEnergyAnimation(duration: number) {
-    if (!energyCanvas) return;
-    const start = performance.now();
+  function startCoinEnergyAnimation(start: number, duration: number) {
+    let lastWave = -1;
+    stopChargeSound = audio.startCharge(duration / 1000);
     const frame = (now: number) => {
       const progress = Math.max(0, Math.min(1, (now - start) / duration));
-      drawCoinEnergy(progress);
+      const convergence = getConvergenceFrame(progress, reduceMotion);
+      if (progress < 1 && convergence.wave !== lastWave) {
+        lastWave = convergence.wave;
+        audio.chargePulse(convergence.strength);
+      }
+      drawCoinEnergy(convergence);
       if (progress < 1 && !disposed) energyFrame = requestAnimationFrame(frame);
       else energyFrame = 0;
     };
@@ -427,6 +322,8 @@ export function initializeGacha(): () => void {
   function stopCoinEnergyAnimation() {
     if (energyFrame) cancelAnimationFrame(energyFrame);
     energyFrame = 0;
+    stopChargeSound?.();
+    stopChargeSound = undefined;
     if (energyCanvas) energyCanvas.style.opacity = "0";
   }
   function coinPosition(x: number, y: number) {
@@ -440,38 +337,6 @@ export function initializeGacha(): () => void {
       x: coinCenter().x,
       y: document.documentElement.clientHeight - ui.coinToken.offsetHeight / 2 - 16,
     };
-  }
-  function coinDrop() {
-    const start = coinChargePoint().y;
-    const floor = coinDock().y;
-    const gravity = 2500;
-    const launchSpeed = Math.sqrt(2 * gravity * 14);
-    const distance = Math.max(0, floor - start);
-    const impactSpeed = Math.sqrt(launchSpeed ** 2 + 2 * gravity * distance);
-    const fallTime = (launchSpeed + impactSpeed) / gravity;
-    const firstRebound = impactSpeed * .35;
-    const secondRebound = firstRebound * .50;
-    const firstReboundTime = 2 * firstRebound / gravity;
-    const secondReboundTime = 2 * secondRebound / gravity;
-    const duration = fallTime + firstReboundTime + secondReboundTime;
-
-    const arcs = [
-      { y: start, speed: launchSpeed, duration: fallTime },
-      { y: floor, speed: firstRebound, duration: firstReboundTime },
-      { y: floor, speed: secondRebound, duration: secondReboundTime },
-    ];
-    const frames: Keyframe[] = [{ top: start + "px", offset: 0 }];
-    let elapsed = 0;
-    for (const arc of arcs) {
-      const steps = Math.ceil(arc.duration * 60);
-      for (let index = 1; index <= steps; index++) {
-        const time = arc.duration * index / steps;
-        const y = arc.y - arc.speed * time + gravity * time ** 2 / 2;
-        frames.push({ top: Math.min(floor, y) + "px", offset: Math.min(1, (elapsed + time) / duration) });
-      }
-      elapsed += arc.duration;
-    }
-    return { duration: duration * 1000, frames };
   }
   function goldMask(level: number) {
     return "inset(" + (100 - level) + "% 0 0 0)";
@@ -543,12 +408,12 @@ export function initializeGacha(): () => void {
     ui.coinEnergy.classList.add("converging");
     const chargeDuration = 2700;
     const energyDuration = motionTime(chargeDuration);
+    const chargeStarted = performance.now();
     window.dispatchEvent(new CustomEvent("sakito:coin-appearance", { detail: {
       element: ui.coinToken, charged: false,
-      chargeStarted: performance.now(), chargeDuration: energyDuration,
+      chargeStarted, chargeDuration: energyDuration,
     } }));
-    startCoinEnergyAnimation(energyDuration);
-    sound("converge"); sound("goldFill");
+    startCoinEnergyAnimation(chargeStarted, energyDuration);
     const filling = Array.from({ length: 21 }, (_, n) => ({
       clipPath: goldMask(n * 5), offset: n / 20
     }));
@@ -576,8 +441,8 @@ export function initializeGacha(): () => void {
     ui.coinToken.classList.add("is-charged", "charge-flash"); sound("burst");
     window.dispatchEvent(new CustomEvent("sakito:coin-appearance", { detail: { element: ui.coinToken, charged: true } }));
     if (!reduceMotion) {
-      const drop = coinDrop();
-      await animate(ui.coinToken, () => coinDrop().frames, drop.duration, run, "linear");
+      const drop = createCoinDropAnimation(coinChargePoint().y, coinDock().y);
+      await animate(ui.coinToken, () => createCoinDropAnimation(coinChargePoint().y, coinDock().y).frames, drop.duration, run, "linear");
     }
     const dock = coinDock();
     coinPosition(dock.x, dock.y);
@@ -596,6 +461,7 @@ export function initializeGacha(): () => void {
   }
   async function throwCoin(strength = .5) {
     if (state.phase !== "coin") return;
+    const run = state.run;
     ui.coinToken.disabled = true; ui.coinToken.classList.remove("dragging", "charge-flash");
     ui.coinToken.classList.add("flying");
     ui.coinGesture.hidden = true; document.body.classList.remove("dragging");
@@ -615,12 +481,13 @@ export function initializeGacha(): () => void {
         lifetime.signal.addEventListener("abort", cancel, { once: true });
         window.dispatchEvent(new CustomEvent("sakito:coin-flight", { detail: { start: startRect, target: targetRect, strength, crest: ui.machine.querySelector(".roof-name")!.getBoundingClientRect() } }));
       });
+      check(run);
       sound("metal"); vibrate([12,25,18]);
       hideCoin(); state.refundDue = true; points(-10);
-      phase("ready"); setTurn(0); say("");
-      say("");
+      phase("ready"); setTurn(0);
       ui.liveRegion.textContent = "コインが入りました。レバーが3段階で1回転します。10ポイントを使いました。";
-      autoTurn().catch(() => {});
+      await wait(460, run);
+      await autoTurn();
     } catch (error) { if (!(error instanceof DOMException && error.name === "AbortError")) console.error(error); }
   }
   on(ui.coinToken, "pointerdown", e => {
@@ -680,7 +547,7 @@ export function initializeGacha(): () => void {
   on(ui.cancelCoinButton, "click", cancelCoin);
   on(ui.coinButton, "click", () => spawnCoin().catch(() => {}));
   function tickCrank() {
-    sound("click"); vibrate(5);
+    vibrate(5);
     ui.machine.classList.remove("cranking"); void ui.machine.offsetWidth; ui.machine.classList.add("cranking");
   }
   async function autoTurn() {
@@ -690,7 +557,7 @@ export function initializeGacha(): () => void {
     const run = state.run;
     const turnSegment = async (from: number, to: number, duration: number) => {
       const start = performance.now();
-      let lastRatchet = 0;
+      let tooth = 0;
       await new Promise<void>(resolve => {
         const frame = (now: number) => {
           if (run !== state.run || disposed) { resolve(); return; }
@@ -700,9 +567,10 @@ export function initializeGacha(): () => void {
             ? 4 * progress * progress * progress
             : 1 - Math.pow(-2 * progress + 2, 3) / 2;
           setTurn(from + (to - from) * eased);
-          const ratchet = Math.floor(progress * 6);
-          if (ratchet > lastRatchet && progress < .98) {
-            lastRatchet = ratchet;
+          const nextTooth = Math.floor(eased * 4);
+          if (nextTooth > tooth) {
+            tooth = nextTooth;
+            sound(tooth === 4 ? "detent" : "crank");
             tickCrank();
           }
           if (progress < 1) autoTurnFrame = requestAnimationFrame(frame);
@@ -716,7 +584,6 @@ export function initializeGacha(): () => void {
     let from = state.progress;
     for (let index = 0; index < targets.length; index += 1) {
       if (state.skip || run !== state.run) break;
-      tickCrank(); sound("motor");
       await turnSegment(from, targets[index], durations[index]);
       from = targets[index];
       if (index < targets.length - 1 && !state.skip) await wait(170, run);
@@ -727,7 +594,7 @@ export function initializeGacha(): () => void {
   }
   function normalizeResult(value: unknown): DrawResult {
     if (!isRecord(value) || !isPrizeKind(value.type)) throw new Error("Invalid draw result");
-    const base = templates[value.type];
+    const base = prizeTemplates[value.type];
     const expiry = new Date(); expiry.setDate(expiry.getDate() + 30);
     return {
       ...base,
@@ -775,7 +642,6 @@ export function initializeGacha(): () => void {
           [.5, .95 * pulse.amplitude, .22 * pulse.amplitude],
           [.75, -.55 * pulse.amplitude, -.12 * pulse.amplitude], [1, 0, 0]
         ];
-        sound("shake");
         vibrate(index === 1 ? [4, 38, 4] : 4);
         await animate(ui.machine, sway.map(([offset, x, tilt]) => ({
           offset, transform: "translate3d(" + x + "px,0,0) rotate(" + tilt + "deg)"
@@ -800,7 +666,7 @@ export function initializeGacha(): () => void {
       const ejectedColor = isRandomDemo ? capsuleColor : result.color;
       pile.selectNext(ejectedColor);
       if (!isRandomDemo) await wait(180, run);
-      const capsulePaint = pile.selectedPaint() || palette[ejectedColor];
+      const capsulePaint = pile.selectedPaint() || capsulePalette[ejectedColor];
       refillColor = pile.take(ejectedColor);
       await wait(130, run);
       await ejectAndReveal(result, capsulePaint, run);
@@ -837,15 +703,23 @@ export function initializeGacha(): () => void {
       [0, 0, 0], [-.6, .1, -.5], [.8, -.2, .7], [-1, .1, -1],
       [1, -.15, 1], [-.85, 0, -.8], [.6, -.1, .6], [-.3, 0, -.3], [0, 0, 0]
     ];
-    await animate(ui.heroCapsule, poses.map(([x, y, tilt]) => ({
+    const repeats = Math.max(1, Math.round(duration / 180));
+    const repeatedPoses = [poses[0], ...Array.from({ length: repeats }, () => poses.slice(1)).flat()];
+    await animate(ui.heroCapsule, repeatedPoses.map(([x, y, tilt], index) => ({
+      offset: 1 - (1 - index / (repeatedPoses.length - 1)) ** 1.32,
       transform: "translate(-50%,-50%) translate(" + (x * strength) + "px," + (y * strength) + "px) rotate(" + (rotation + tilt * strength * .65) + "deg)"
     })), duration, run, "linear");
   }
   async function anticipateOpening(run: number, restingRotation: number) {
     await wait(80, run);
-    for (const [strength, duration, pause] of [[2.5, 150, 65], [5, 210, 45]]) {
+    const tremors = [
+      { strength: 2.5, duration: 210, pause: 110, cue: "shakeLight" },
+      { strength: 5, duration: 960, pause: 500, cue: "shake" },
+    ] as const;
+    for (const { strength, duration, pause, cue } of tremors) {
       if (state.skip) break;
-      sound("shake"); vibrate(8);
+      sound(cue, motionTime(duration));
+      vibrate(8);
       await trembleCapsule(strength, duration, run, restingRotation);
       await wait(pause, run);
     }
@@ -993,10 +867,17 @@ export function initializeGacha(): () => void {
       let previous = started;
       let frame = 0;
       let finished = false;
+      let floorContactPlayed = false;
       const onCollision = (event: Matter.IEvent<Matter.Engine>) => {
         const pairs = (event as unknown as Matter.IEventCollision<"collisionStart">).pairs ?? [];
         if (pairs.some(pair => pair.bodyA === ball || pair.bodyB === ball)) {
-          sound("impact");
+          if (!floorContactPlayed && pairs.some(pair =>
+            (pair.bodyA === ball && pair.bodyB === floorBody) ||
+            (pair.bodyB === ball && pair.bodyA === floorBody)
+          )) {
+            floorContactPlayed = true;
+            sound("impact");
+          }
           vibrate(4);
         }
       };
@@ -1061,7 +942,6 @@ export function initializeGacha(): () => void {
     ui.revealWord.classList.remove("visible");
     maskOpening(g); setHero(p.x, p.y, g.size * .58, rotation);
     ui.outlet.classList.add("is-open");
-    sound("eject"); vibrate([15, 35, 12]);
     await wait(100, run);
     // 1. Only the outlet's dark opening can reveal the ball while it is inside.
     await moveTo(g => ({ x: g.hole.left + g.hole.width * .38, y: g.hole.bottom - g.r - 2 }),
@@ -1069,14 +949,13 @@ export function initializeGacha(): () => void {
     ui.revealLayer.style.clipPath = "none";
 
     // 2. One small hop clears the front lip, then the ball rolls along the tray.
-    sound("roll");
+    sound("eject"); vibrate([15, 35, 12]);
     await moveTo(g => ({
       x: clamp(g.hole.left + g.hole.width * .5 + rollDirection * Math.min(g.tray.width * .16, g.size * .55), g.tray.left + g.r, g.tray.right - g.r),
       y: g.trayFloor - g.r
     }),
       { duration: 190, ballistic: true, rise: g => Math.min(8, g.size * .2) });
-    sound("impact"); vibrate(7);
-    sound("roll");
+    sound("tray"); vibrate(7);
     await moveTo(g => ({ x: g.edgeX, y: g.trayFloor - g.r }),
       { duration: 250, easing: "cubic-bezier(.3,.2,.65,1)" });
 
@@ -1084,11 +963,9 @@ export function initializeGacha(): () => void {
     // capsule settles from contact instead of following a rigid keyframe path.
     g = geometry();
     const trayPoint = point(g);
-    sound("impact"); vibrate(7);
     const rolled = await matterRoll(trayPoint, g);
     point = () => ({ x: rolled.x, y: rolled.y });
     rotation += rolled.angle * 180 / Math.PI;
-    sound("roll");
     await wait(80, run);
 
     // Preserve the current central enlargement, anticipation, split, and result.
@@ -1104,14 +981,14 @@ export function initializeGacha(): () => void {
     // This equivalent angle prevents a long reverse spin before the 360-degree resting pose.
     g = geometry(); p = restingPoint(g); setHero(p.x, p.y, g.size, restingRotation);
     await animate(ui.heroCapsule, () => {
-      const g = geometry(), p = restingPoint(g), target = coinCenter(), large = Math.min(190, innerWidth * .4);
+      const g = geometry(), p = restingPoint(g), target = revealCenter(), large = Math.min(190, innerWidth * .4);
       return [
         pose(p.x, p.y, g.size, restingRotation),
         pose(target.x + 8, target.y - 18, large * 1.08, restingRotation + 22, { offset: .78 }),
         pose(target.x, target.y, large, restingRotation + 360)
       ];
     }, 500, run);
-    sound("impact"); vibrate(result.type === "gold" ? [22, 35, 22] : 22);
+    vibrate(result.type === "gold" ? [22, 35, 22] : 22);
     await anticipateOpening(run, restingRotation + 360);
     ui.revealName.textContent = result.type === "none" ? "+1 pt" : result.title;
     ui.revealedTicket?.classList.toggle("gold", result.type === "gold");
@@ -1121,10 +998,13 @@ export function initializeGacha(): () => void {
     ui.revealLayer.classList.add("opening-flash");
     ui.heroCapsule.classList.add("split"); ui.revealWord.classList.add("visible");
     sound("open");
-    sound(result.type === "gold" ? "rare" : result.type === "none" ? "miss" : "win");
     vibrate([14, 25, 14]);
     ui.liveRegion.textContent = result.title;
-    await wait(4000, run);
+    // The reward becomes visible as the opaque opening flash starts to fade.
+    const revealCueDelay = reduceMotion ? 0 : 680;
+    if (revealCueDelay) await wait(revealCueDelay, run);
+    if (!state.skip) sound(result.type === "gold" ? "rare" : result.type === "none" ? "miss" : "win");
+    await wait(4000 - revealCueDelay, run);
     showResult(result);
   }
   function saveResult(result: DrawResult) {
@@ -1147,6 +1027,7 @@ export function initializeGacha(): () => void {
     ui.resultCollectionButton.hidden = result.type === "none";
     state.returnFocus = ui.coinButton;
     ui.resultDialog.showModal();
+    if (!state.skip) sound("result");
     requestAnimationFrame(() => ui.closeResultButton.focus({ preventScroll: true }));
   }
   function finishResult() {
@@ -1196,9 +1077,9 @@ export function initializeGacha(): () => void {
     if (!ui.settingsPanel.hidden) { ui.settingsPanel.hidden = true; ui.settingsButton.setAttribute("aria-expanded", "false"); ui.settingsButton.focus(); }
   });
   ui.soundToggle.checked = state.sound;
-  on(ui.soundToggle, "change", () => { state.sound = ui.soundToggle.checked; preferences.write("sound", state.sound); if (state.master) state.master.gain.value = state.sound ? state.volume / 100 * .18 : 0; if (state.sound) sound("click"); });
+  on(ui.soundToggle, "change", () => { state.sound = ui.soundToggle.checked; preferences.write("sound", state.sound); audio.update(); if (state.sound) sound("click"); });
   ui.volume.value = String(state.volume);
-  on(ui.volume, "input", () => { state.volume = Number(ui.volume.value); preferences.write("volume", state.volume); if (state.master) state.master.gain.value = state.sound ? state.volume / 100 * .18 : 0; });
+  on(ui.volume, "input", () => { state.volume = Number(ui.volume.value); preferences.write("volume", state.volume); audio.update(); });
   ui.collectionCount.textContent = String(state.tickets.length);
   on(ui.collectionButton, "click", () => {
     ui.settingsPanel.hidden = true; ui.settingsButton.setAttribute("aria-expanded", "false"); openCollection();
@@ -1222,7 +1103,7 @@ export function initializeGacha(): () => void {
       layoutCoinGuide();
       buildCoinEdge();
     }
-    if (state.phase === "reveal") { const p = coinCenter(); setHero(p.x,p.y,Math.min(190,innerWidth*.4),360); }
+    if (state.phase === "reveal") { const p = revealCenter(); setHero(p.x,p.y,Math.min(190,innerWidth*.4),360); }
   });
 
   points(0); phase("idle"); setTurn(0);
@@ -1252,6 +1133,6 @@ export function initializeGacha(): () => void {
     document.body.classList.remove("dragging");
     document.body.style.overflow = "";
     say("");
-    if (state.audioContext && state.audioContext.state !== "closed") void state.audioContext.close().catch(() => {});
+    audio.dispose();
   };
 }

@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
-import "./globals.css";
+import "./styles/base.css";
+import "./styles/coin.css";
+import "./styles/results.css";
 
 export const metadata: Metadata = {
   title: "SAKITO ガチャ",

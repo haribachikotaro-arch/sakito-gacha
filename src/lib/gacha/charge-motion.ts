@@ -7,7 +7,7 @@ export interface ConvergenceFrame {
   opacity: number;
 }
 
-/** Slows the opening pulses, then progressively shortens the middle and final pulses. */
+// The early pulses establish a beat before the faster finish.
 export function getConvergenceFrame(progress: number, reducedMotion: boolean): ConvergenceFrame {
   const normalized = Math.max(0, Math.min(1, progress));
   if (reducedMotion) {
@@ -36,7 +36,7 @@ export interface CoinDropAnimation {
   frames: Keyframe[];
 }
 
-/** Builds a time-based hop and two damped bounces against the viewport floor. */
+// Gravity keeps the drop and rebounds consistent regardless of frame timing.
 export function createCoinDropAnimation(
   start: number,
   floor: number,

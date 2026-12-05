@@ -9,7 +9,7 @@ export interface SoundSettings {
   volume: () => number;
 }
 
-/** Owns the Web Audio graph and all synthesized game sounds. */
+// A shared graph keeps mute and volume changes consistent across cues.
 export function createGachaAudio(settings: SoundSettings) {
   let context: AudioContext | null = null;
   let master: GainNode | null = null;
@@ -18,9 +18,9 @@ export function createGachaAudio(settings: SoundSettings) {
     if (!settings.enabled()) return null;
     try {
       if (!context || !master) {
-        const Audio = window.AudioContext || window.webkitAudioContext;
-        if (!Audio) return null;
-        context = new Audio();
+        const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextConstructor) return null;
+        context = new AudioContextConstructor();
         master = context.createGain();
         const compressor = context.createDynamicsCompressor();
         compressor.threshold.value = -16;
@@ -61,35 +61,62 @@ export function createGachaAudio(settings: SoundSettings) {
   function tone(freq: number, duration = .1, offset = 0, type: OscillatorType = "triangle", power = .45) {
     const ctx = audio();
     if (!ctx || !master) return;
-    const osc = ctx.createOscillator(), gain = ctx.createGain(), time = ctx.currentTime + offset;
-    osc.type = type; osc.frequency.setValueAtTime(freq, time);
-    gain.gain.setValueAtTime(.001, time); gain.gain.exponentialRampToValueAtTime(power, time + .008);
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const time = ctx.currentTime + offset;
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, time);
+    gain.gain.setValueAtTime(.001, time);
+    gain.gain.exponentialRampToValueAtTime(power, time + .008);
     gain.gain.exponentialRampToValueAtTime(.001, time + duration);
-    osc.connect(gain); gain.connect(master); osc.start(time); osc.stop(time + duration + .03);
+    osc.connect(gain);
+    gain.connect(master);
+    osc.start(time);
+    osc.stop(time + duration + .03);
   }
 
   function sweep(from: number, to: number, duration: number, offset = 0, type: OscillatorType = "sine", power = .18) {
     const ctx = audio();
     if (!ctx || !master) return;
-    const osc = ctx.createOscillator(), gain = ctx.createGain(), time = ctx.currentTime + offset;
-    osc.type = type; osc.frequency.setValueAtTime(from, time); osc.frequency.linearRampToValueAtTime(to, time + duration);
-    gain.gain.setValueAtTime(.001, time); gain.gain.exponentialRampToValueAtTime(power, time + .012);
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const time = ctx.currentTime + offset;
+    osc.type = type;
+    osc.frequency.setValueAtTime(from, time);
+    osc.frequency.linearRampToValueAtTime(to, time + duration);
+    gain.gain.setValueAtTime(.001, time);
+    gain.gain.exponentialRampToValueAtTime(power, time + .012);
     gain.gain.exponentialRampToValueAtTime(.001, time + duration);
-    osc.connect(gain); gain.connect(master); osc.start(time); osc.stop(time + duration + .03);
+    osc.connect(gain);
+    gain.connect(master);
+    osc.start(time);
+    osc.stop(time + duration + .03);
   }
 
   function noise(duration: number, offset = 0, power = .14, filterType: BiquadFilterType = "lowpass", cutoff = 1800) {
     const ctx = audio();
     if (!ctx || !master) return;
     const length = Math.max(1, Math.floor(ctx.sampleRate * duration));
-    const buffer = ctx.createBuffer(1, length, ctx.sampleRate), samples = buffer.getChannelData(0);
-    for (let index = 0; index < length; index += 1) samples[index] = (Math.random() * 2 - 1) * (1 - index / length * .34);
-    const source = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), gain = ctx.createGain(), time = ctx.currentTime + offset;
-    source.buffer = buffer; filter.type = filterType; filter.frequency.setValueAtTime(cutoff, time);
-    gain.gain.setValueAtTime(.001, time); gain.gain.exponentialRampToValueAtTime(power, time + .006);
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const samples = buffer.getChannelData(0);
+    for (let index = 0; index < length; index += 1) {
+      samples[index] = (Math.random() * 2 - 1) * (1 - index / length * .34);
+    }
+    const source = ctx.createBufferSource();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    const time = ctx.currentTime + offset;
+    source.buffer = buffer;
+    filter.type = filterType;
+    filter.frequency.setValueAtTime(cutoff, time);
+    gain.gain.setValueAtTime(.001, time);
+    gain.gain.exponentialRampToValueAtTime(power, time + .006);
     gain.gain.exponentialRampToValueAtTime(.001, time + duration);
-    source.connect(filter); filter.connect(gain); gain.connect(master);
-    source.start(time); source.stop(time + duration + .025);
+    source.connect(filter);
+    filter.connect(gain);
+    gain.connect(master);
+    source.start(time);
+    source.stop(time + duration + .025);
   }
 
   function startCharge(duration: number) {
@@ -131,21 +158,39 @@ export function createGachaAudio(settings: SoundSettings) {
   }
 
   function play(name: SoundName, durationMs?: number) {
-    if (name === "charge") { sweep(90, 260, .48, 0, "sawtooth", .14); noise(.2, .02, .12, "lowpass", 460); }
+    if (name === "charge") {
+      sweep(90, 260, .48, 0, "sawtooth", .14);
+      noise(.2, .02, .12, "lowpass", 460);
+    }
     if (name === "burst") {
-      noise(.38, 0, .2, "highpass", 2300); sweep(240, 1050, .42, 0, "sine", .2);
+      noise(.38, 0, .2, "highpass", 2300);
+      sweep(240, 1050, .42, 0, "sine", .2);
       [784, 1047, 1568].forEach((freq, i) => tone(freq, .32, .06 + i * .07, "sine", .35));
     }
-    if (name === "pull") { sweep(310, 115, .18, 0, "triangle", .21); noise(.09, .03, .12, "lowpass", 900); }
-    if (name === "tension") { sweep(220, 465, .2, 0, "triangle", .16); tone(620, .1, .12, "sine", .22); }
-    if (name === "latch") { noise(.045, 0, .12, "highpass", 3200); tone(880, .1, .015, "square", .18); tone(1175, .16, .05, "sine", .3); }
+    if (name === "pull") {
+      sweep(310, 115, .18, 0, "triangle", .21);
+      noise(.09, .03, .12, "lowpass", 900);
+    }
+    if (name === "tension") {
+      sweep(220, 465, .2, 0, "triangle", .16);
+      tone(620, .1, .12, "sine", .22);
+    }
+    if (name === "latch") {
+      noise(.045, 0, .12, "highpass", 3200);
+      tone(880, .1, .015, "square", .18);
+      tone(1175, .16, .05, "sine", .3);
+    }
     if (name === "toss") {
-      noise(.28, 0, .2, "bandpass", 1750); sweep(240, 940, .28, 0, "sawtooth", .12);
-      sweep(520, 160, .16, .01, "triangle", .18); tone(780, .08, .02, "sine", .16);
+      noise(.28, 0, .2, "bandpass", 1750);
+      sweep(240, 940, .28, 0, "sawtooth", .12);
+      sweep(520, 160, .16, .01, "triangle", .18);
+      tone(780, .08, .02, "sine", .16);
     }
     if (name === "coin" || name === "metal") {
-      noise(.1, 0, .18, "highpass", 3400); tone(1420, .16, .01, "sine", .42);
-      tone(930, .22, .055, "triangle", .25); tone(360, .11, .13, "square", .16);
+      noise(.1, 0, .18, "highpass", 3400);
+      tone(1420, .16, .01, "sine", .42);
+      tone(930, .22, .055, "triangle", .25);
+      tone(360, .11, .13, "square", .16);
     }
     if (name === "click") noise(.034, 0, .09, "bandpass", 1450);
     if (name === "crank") {
@@ -181,8 +226,7 @@ export function createGachaAudio(settings: SoundSettings) {
         noise(strikeLength, offset, emphasis * (strong ? .28 + progress * .14 : .25), "bandpass", pitch * 2.7);
         tone(pitch, strikeLength, offset, "triangle", emphasis * (strong ? .17 : .12));
       }
-      sweep(strong ? 92 : 145, strong ? 164 : 92, duration, 0, "sine", strong ? .38 : .26);
-      if (strong) sweep(260, 1040, duration * .72, duration * .18, "sawtooth", .16);
+      if (!strong) sweep(145, 92, duration, 0, "sine", .26);
     }
     if (name === "open") {
       noise(.21, 0, .34, "bandpass", 2000);

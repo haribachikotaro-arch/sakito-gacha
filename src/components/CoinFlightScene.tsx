@@ -4,8 +4,26 @@ import { Canvas, useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 
-type Flight = { start: DOMRect; target: DOMRect; crest: DOMRect; strength: number };
-type SceneState = { mode: "interactive"; element: HTMLElement; charged: boolean; chargeStarted?: number; chargeDuration?: number } | { mode: "flight"; flight: Flight };
+type Flight = {
+  start: DOMRect;
+  target: DOMRect;
+  crest: DOMRect;
+  strength: number;
+};
+
+type InteractiveCoin = {
+  element: HTMLElement;
+  charged: boolean;
+  chargeStarted?: number;
+  chargeDuration?: number;
+};
+
+type SceneState =
+  | ({ mode: "interactive" } & InteractiveCoin)
+  | {
+      mode: "flight";
+      flight: Flight;
+    };
 
 const settings = {
   radius: 0.22,
@@ -51,7 +69,11 @@ function CoinDecoration({ color }: { color: string }) {
     </mesh>
     <mesh position={[0, .039, 0]} rotation={[-Math.PI / 2, 0, 0]}>
       <planeGeometry args={[.34, .34]} />
-      <meshStandardMaterial map={stamp} alphaTest={.2} roughness={.45} />
+      <meshStandardMaterial
+        map={stamp}
+        alphaTest={.2}
+        roughness={.45}
+      />
     </mesh>
   </group>;
 }
@@ -107,11 +129,12 @@ function Coin({ scene, onDone }: { scene: SceneState; onDone: () => void }) {
     if (scene.mode === "interactive") {
       const bounds = scene.element.getBoundingClientRect();
       if (!bounds.width || !bounds.height) return;
-      const p = world(bounds, 0.12);
-      ref.current.position.copy(p);
+      const center = world(bounds, 0.12);
+      const edge = world(new DOMRect(bounds.right, bounds.top, 0, bounds.height), 0.12);
+      ref.current.position.copy(center);
       ref.current.rotation.set(Math.PI / 2, 0, 0);
-      ref.current.scale.setScalar(world(bounds, 0.12).distanceTo(world(new DOMRect(bounds.right, bounds.top, 0, bounds.height), 0.12)) / settings.radius);
-      chargeHeight.set(p.y, settings.radius * ref.current.scale.x);
+      ref.current.scale.setScalar(center.distanceTo(edge) / settings.radius);
+      chargeHeight.set(center.y, settings.radius * ref.current.scale.x);
       charge.value = scene.charged ? 1 : scene.chargeStarted === undefined ? 0
         : THREE.MathUtils.clamp((performance.now() - scene.chargeStarted) / (scene.chargeDuration ?? 1000), 0, 1);
       ref.current.traverse(object => {
@@ -176,17 +199,24 @@ function Coin({ scene, onDone }: { scene: SceneState; onDone: () => void }) {
   });
   return <><mesh ref={ref}>
     <cylinderGeometry args={[settings.radius, settings.radius, settings.thickness, 96, 4, false]} />
-    <meshPhysicalMaterial color="#dcae4e" metalness={0.86} roughness={0.28} clearcoat={0.72} clearcoatRoughness={0.16} emissive="#606060" emissiveIntensity={0.1} />
+    <meshPhysicalMaterial
+      color="#dcae4e"
+      metalness={0.86}
+      roughness={0.28}
+      clearcoat={0.72}
+      clearcoatRoughness={0.16}
+      emissive="#606060"
+      emissiveIntensity={0.1}
+    />
     <CoinDecoration color="#dcae4e" />
     <group rotation={[Math.PI, 0, 0]}>
       <CoinDecoration color="#dcae4e" />
     </group>
-    </mesh>
-    <mesh ref={occluder} visible={false} renderOrder={-10}>
-      <planeGeometry args={[1, 1]} />
-      <meshBasicMaterial colorWrite={false} depthWrite depthTest />
-    </mesh>
-  </>;
+  </mesh>
+  <mesh ref={occluder} visible={false} renderOrder={-10}>
+    <planeGeometry args={[1, 1]} />
+    <meshBasicMaterial colorWrite={false} depthWrite depthTest />
+  </mesh></>;
 }
 
 export function CoinFlightScene() {
@@ -196,14 +226,24 @@ export function CoinFlightScene() {
       const detail = (event as CustomEvent<Flight>).detail;
       setScene({ mode: "flight", flight: detail });
     };
-    const appear = (event: Event) => setScene({ mode: "interactive", ...(event as CustomEvent<{ element: HTMLElement; charged: boolean; chargeStarted?: number; chargeDuration?: number }>).detail });
+    const appear = (event: Event) => {
+      const detail = (event as CustomEvent<InteractiveCoin>).detail;
+      setScene({ mode: "interactive", ...detail });
+    };
     const clear = () => setScene(null);
     window.addEventListener("sakito:coin-flight", start);
     window.addEventListener("sakito:coin-appearance", appear);
     window.addEventListener("sakito:coin-clear", clear);
-    return () => { window.removeEventListener("sakito:coin-flight", start); window.removeEventListener("sakito:coin-appearance", appear); window.removeEventListener("sakito:coin-clear", clear); };
+    return () => {
+      window.removeEventListener("sakito:coin-flight", start);
+      window.removeEventListener("sakito:coin-appearance", appear);
+      window.removeEventListener("sakito:coin-clear", clear);
+    };
   }, []);
-  const done = () => { setScene(null); window.dispatchEvent(new Event("sakito:coin-flight-complete")); };
+  const done = () => {
+    setScene(null);
+    window.dispatchEvent(new Event("sakito:coin-flight-complete"));
+  };
   return <div className="coin-flight-webgl" aria-hidden="true" hidden={!scene}>
     <Canvas style={{ pointerEvents: "none" }} camera={{ position: [0, 0, 7], fov: 35 }} dpr={[1, 2]} gl={{ alpha: true, antialias: true }}>
       <ambientLight intensity={1.4} />

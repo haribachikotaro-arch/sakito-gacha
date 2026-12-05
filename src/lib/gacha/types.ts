@@ -45,6 +45,8 @@ export interface GachaState {
 declare global {
   interface Window {
     SAKITO_DRAW_ENDPOINT?: string;
+    SAKITO_INITIAL_POINTS?: number;
+    SAKITO_UNLIMITED_POINTS?: boolean;
     webkitAudioContext?: typeof AudioContext;
   }
 }

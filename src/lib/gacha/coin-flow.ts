@@ -62,6 +62,8 @@ export function createCoinFlow({
   let energyFrame = 0;
   let energyCanvas: HTMLCanvasElement | null = null;
   let stopChargeSound: (() => void) | undefined;
+  let finishEnergy: (() => void) | undefined;
+  let finishFlight: (() => void) | undefined;
 
   function transform(scale = 1, turn = 0, tilt = 0, pitch = 0, perspective = 900) {
     return `translate(-50%, -50%) perspective(${perspective}px) rotateX(${pitch}deg) rotateY(${turn}deg) rotateZ(${tilt}deg) scale(${scale})`;
@@ -114,32 +116,37 @@ export function createCoinFlow({
     const canvas = document.createElement("canvas");
     canvas.className = "energy-ray-field";
     canvas.setAttribute("aria-hidden", "true");
-    const ratio = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.max(1, Math.round(innerWidth * ratio));
-    canvas.height = Math.max(1, Math.round(innerHeight * ratio));
-    const context = canvas.getContext("2d");
-    if (!context) return;
-    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    if (!canvas.getContext("2d")) return;
     energyCanvas = canvas;
     canvas.style.opacity = "0";
     ui.coinEnergy.replaceChildren(canvas);
   }
 
-  function startEnergy(start: number, duration: number) {
+  function startEnergy(duration: number, updateCoin: (progress: number) => void) {
     let lastWave = -1;
+    const started = performance.now();
     stopChargeSound = audio.startCharge(duration / 1000);
-    const frame = (now: number) => {
-      const progress = Math.max(0, Math.min(1, (now - start) / duration));
-      const convergence = getConvergenceFrame(progress, reduceMotion());
-      if (progress < 1 && convergence.wave !== lastWave) {
-        lastWave = convergence.wave;
-        audio.chargePulse(convergence.strength);
-      }
-      if (energyCanvas) drawCoinEnergy(energyCanvas, ui.coinToken, convergence, reduceMotion());
-      if (progress < 1 && !isDisposed()) energyFrame = requestAnimationFrame(frame);
-      else energyFrame = 0;
-    };
-    energyFrame = requestAnimationFrame(frame);
+    return new Promise<void>(resolve => {
+      finishEnergy = () => resolve();
+      const frame = (now: number) => {
+        const progress = Math.min((now - started) / duration, 1);
+        const reduced = reduceMotion();
+        const convergence = getConvergenceFrame(progress, reduced);
+        if (convergence.wave !== lastWave) {
+          lastWave = convergence.wave;
+          audio.chargePulse(convergence.strength);
+        }
+        updateCoin(progress);
+        if (energyCanvas) drawCoinEnergy(energyCanvas, ui.coinToken, convergence, reduced);
+        if (progress < 1 && !isDisposed()) energyFrame = requestAnimationFrame(frame);
+        else {
+          energyFrame = 0;
+          finishEnergy = undefined;
+          resolve();
+        }
+      };
+      energyFrame = requestAnimationFrame(frame);
+    });
   }
 
   function stopEnergy() {
@@ -147,6 +154,8 @@ export function createCoinFlow({
     energyFrame = 0;
     stopChargeSound?.();
     stopChargeSound = undefined;
+    finishEnergy?.();
+    finishEnergy = undefined;
     if (energyCanvas) energyCanvas.style.opacity = "0";
   }
 
@@ -207,6 +216,7 @@ export function createCoinFlow({
       return;
     }
 
+    audio.unlock();
     const run = ++state.run;
     ui.settingsPanel.hidden = true;
     ui.settingsButton.setAttribute("aria-expanded", "false");
@@ -239,22 +249,20 @@ export function createCoinFlow({
 
     ui.coinEnergy.classList.add("converging");
     const chargeDuration = 2700;
-    const energyDuration = motionTime(chargeDuration);
-    const chargeStarted = performance.now();
+    const energyDuration = reduceMotion() ? Math.max(1800, motionTime(chargeDuration)) : motionTime(chargeDuration);
+    const chargeProgress = { value: 0 };
     window.dispatchEvent(new CustomEvent("sakito:coin-appearance", { detail: {
       element: ui.coinToken,
       charged: false,
-      chargeStarted,
-      chargeDuration: energyDuration,
+      chargeProgress,
     } }));
-    startEnergy(chargeStarted, energyDuration);
-
-    const filling = Array.from({ length: 21 }, (_, index) => ({
-      clipPath: goldMask(index * 5),
-      offset: index / 20,
-    }));
-    await animate(ui.coinGold, filling, chargeDuration, run, "linear");
+    await startEnergy(energyDuration, progress => {
+      chargeProgress.value = progress;
+      ui.coinGold.style.clipPath = goldMask(progress * 100);
+    });
+    check(run);
     ui.coinGold.style.clipPath = goldMask(100);
+    await wait(120, run);
     stopEnergy();
     ui.coinEnergy.replaceChildren();
     ui.coinEnergy.classList.remove("converging");
@@ -315,8 +323,19 @@ export function createCoinFlow({
     ui.coinButton.focus({ preventScroll: true });
   }
 
+  async function skip() {
+    if (state.phase === "throwing") {
+      finishFlight?.();
+    } else if (state.phase === "charging" || state.phase === "coin") {
+      const run = ++state.run;
+      hide();
+      await onInserted(run);
+    }
+  }
+
   async function throwCoin(strength = .5) {
     if (state.phase !== "coin") return;
+    audio.unlock();
     const run = state.run;
     ui.coinToken.disabled = true;
     ui.coinToken.classList.remove("dragging", "charge-flash");
@@ -339,15 +358,20 @@ export function createCoinFlow({
       ui.coinToken.hidden = true;
 
       await new Promise<void>((resolve, reject) => {
-        const complete = () => {
+        const cleanup = () => {
           window.removeEventListener("sakito:coin-flight-complete", complete);
           lifetime.signal.removeEventListener("abort", cancelFlight);
+          finishFlight = undefined;
+        };
+        const complete = () => {
+          cleanup();
           resolve();
         };
         const cancelFlight = () => {
-          window.removeEventListener("sakito:coin-flight-complete", complete);
+          cleanup();
           reject(new DOMException("Sequence cancelled", "AbortError"));
         };
+        finishFlight = complete;
         window.addEventListener("sakito:coin-flight-complete", complete, { once: true });
         lifetime.signal.addEventListener("abort", cancelFlight, { once: true });
         window.dispatchEvent(new CustomEvent("sakito:coin-flight", {
@@ -355,8 +379,10 @@ export function createCoinFlow({
         }));
       });
       check(run);
-      audio.play("metal");
-      vibrate([12, 25, 18]);
+      if (!state.skip) {
+        audio.play("metal");
+        vibrate([12, 25, 18]);
+      }
       hide();
       await onInserted(run);
     } catch (error) {
@@ -437,5 +463,5 @@ export function createCoinFlow({
     }
   }
 
-  return { spawn, cancel, hide, resize };
+  return { spawn, cancel, hide, resize, skip };
 }

@@ -66,13 +66,14 @@ export function GachaOverlays() {
         </div>
         <p className="reveal-word" id="revealWord" aria-hidden="true"></p>
       </div>
-      <button className="skip-action" id="skipButton" type="button" hidden>演出をスキップ</button>
+      <button className="skip-action" id="skipButton" type="button" hidden>スキップ</button>
 
       <dialog className="result-dialog" id="resultDialog" aria-labelledby="resultTitle">
         <button className="dialog-close" id="closeResultButton" aria-label="結果を閉じる" type="button">×</button>
         <div className="result-ticket" id="resultTicket">
           <p className="ticket-kind" id="resultKind">引換券</p>
           <h1 id="resultTitle"></h1>
+          <p className="ticket-prize" id="resultPrize" hidden></p>
           <p className="ticket-store" id="resultStore"></p>
           <p className="ticket-expiry" id="resultExpiry"></p>
         </div>

@@ -3,12 +3,13 @@ import type { ConvergenceFrame } from "./charge-motion";
 export function drawCoinEnergy(
   canvas: HTMLCanvasElement,
   coinToken: HTMLElement,
-  { wave, progress: travel, strength, opacity }: ConvergenceFrame,
+  { progress: travel, strength, opacity }: ConvergenceFrame,
   reduceMotion: boolean,
 ) {
   const context = canvas.getContext("2d");
   if (!context) return;
-  const ratio = Math.min(window.devicePixelRatio || 1, 2);
+  const maxRatio = window.innerWidth <= 600 ? 1.25 : 2;
+  const ratio = Math.min(window.devicePixelRatio || 1, maxRatio);
   const bounds = canvas.getBoundingClientRect();
   const width = Math.max(1, Math.round(bounds.width * ratio));
   const height = Math.max(1, Math.round(bounds.height * ratio));
@@ -21,39 +22,48 @@ export function drawCoinEnergy(
   const coinRect = coinToken.getBoundingClientRect();
   const centerX = coinRect.left + coinRect.width / 2 - bounds.left;
   const centerY = coinRect.top + coinRect.height / 2 - bounds.top;
+  const radiusX = Math.max(1, coinRect.width / 2);
+  const radiusY = Math.max(1, coinRect.height / 2);
+  // Use one expanding ellipse for the beam tips. The viewport only clips the tails.
+  const outerScale = Math.hypot(
+    (Math.max(centerX, bounds.width - centerX) + 4) / radiusX,
+    (Math.max(centerY, bounds.height - centerY) + 4) / radiusY,
+  );
+  const rimScale = 1 - 1 / Math.max(radiusX, radiusY);
+  const tipScale = rimScale + (outerScale - rimScale) * (1 - travel);
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
   context.clearRect(0, 0, bounds.width, bounds.height);
   canvas.style.opacity = String(opacity * (.65 + .35 * strength));
-  const rim = Math.min(coinRect.width, coinRect.height) / 2;
-  // Every ray head shares one radius, including rays entering from the corners.
-  const outerRadius = Math.hypot(
-    Math.max(centerX, bounds.width - centerX),
-    Math.max(centerY, bounds.height - centerY),
-  ) + 4;
-  const distance = outerRadius + (rim - outerRadius) * travel;
-  const haloRadius = rim * (1.45 + travel * .48);
-  const halo = context.createRadialGradient(centerX, centerY, rim * .7, centerX, centerY, haloRadius);
   const intensity = travel ** 2 * (.62 + strength * .38);
-  halo.addColorStop(0, "rgba(255,240,188," + intensity + ")");
-  halo.addColorStop(.3, "rgba(231,171,71," + intensity * .45 + ")");
+  const haloRadius = 1.12 + travel * .12;
+  context.save();
+  context.translate(centerX, centerY);
+  context.scale(radiusX, radiusY);
+  const halo = context.createRadialGradient(0, 0, .92, 0, 0, haloRadius);
+  halo.addColorStop(0, "rgba(255,240,188," + intensity * .62 + ")");
+  halo.addColorStop(.55, "rgba(231,171,71," + intensity * .32 + ")");
   halo.addColorStop(1, "rgba(231,171,71,0)");
   context.fillStyle = halo;
-  context.fillRect(centerX - haloRadius, centerY - haloRadius, haloRadius * 2, haloRadius * 2);
-  const rayCount = 42 + Math.round(strength * 72);
+  context.fillRect(-haloRadius, -haloRadius, haloRadius * 2, haloRadius * 2);
+  context.restore();
+  const maxRayCount = 114;
+  const rayCount = 42 + Math.round(strength * (maxRayCount - 42));
   const gold = `255,${Math.round(192 - 34 * strength)},${Math.round(112 - 60 * strength)}`;
   for (let index = 0; index < rayCount; index += 1) {
-    const angle = (index + wave * .37) / rayCount * Math.PI * 2 + Math.sin(index * 4.1 + wave) * .07;
+    const angle = index * 2.399963 + Math.sin(index * 4.1) * .07;
     const dx = Math.cos(angle), dy = Math.sin(angle);
     const edgeX = dx > 0 ? bounds.width - centerX : -centerX;
     const edgeY = dy > 0 ? bounds.height - centerY : -centerY;
     const edgeDistance = Math.min(Math.abs(edgeX / dx), Math.abs(edgeY / dy));
+    const contourDistance = 1 / Math.hypot(dx / radiusX, dy / radiusY);
+    const distance = contourDistance * tipScale;
     const stream = index % 7 === 0;
     const medium = !stream && index % 3 === 0;
-    const length = stream
-      ? Math.max(64, edgeDistance - distance + 12)
-      : 18 + edgeDistance * ((medium ? .24 : .12) + (index % 7) * .025);
+    const tailDistance = edgeDistance + 4;
+    const length = tailDistance - distance;
+    if (length < 1) continue;
     const headX = centerX + dx * distance, headY = centerY + dy * distance;
-    const tailX = headX + dx * length, tailY = headY + dy * length;
+    const tailX = centerX + dx * tailDistance, tailY = centerY + dy * tailDistance;
     const beam = context.createLinearGradient(tailX, tailY, headX, headY);
     beam.addColorStop(0, "rgba(185,121,37,0)");
     beam.addColorStop(.30, `rgba(${gold},${.22 + strength * .35})`);

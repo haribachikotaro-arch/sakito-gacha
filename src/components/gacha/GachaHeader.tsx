@@ -1,3 +1,5 @@
+const initialPoints = typeof window !== "undefined" && window.SAKITO_UNLIMITED_POINTS ? "∞" : "120";
+
 export function GachaHeader() {
   return (
     <header className="header">
@@ -22,7 +24,7 @@ export function GachaHeader() {
           </svg>
         </button>
         <p className="balance" aria-label="所持ポイント">
-          <strong id="pointsValue">120</strong>
+          <strong id="pointsValue">{initialPoints}</strong>
           <span>pt</span>
         </p>
       </div>

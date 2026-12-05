@@ -1,0 +1,14 @@
+services:
+  web:
+    build: .
+    ports:
+      - "4180:3000"
+    volumes:
+      - .:/app
+      - gacha_data:/app/storage
+    environment:
+      BUNDLE_PATH: /usr/local/bundle
+      RAILS_ENV: development
+
+volumes:
+  gacha_data:

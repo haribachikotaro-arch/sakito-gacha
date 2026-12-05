@@ -1,0 +1,24 @@
+{
+  "settings": {
+    "panelBottom": 216,
+    "machineTop": 226,
+    "soundEnabled": true
+  },
+  "convergence": {
+    "phase": "charging",
+    "opacity": "0.9125",
+    "canvasSize": [
+      390,
+      844
+    ]
+  },
+  "ready": {
+    "phase": "coin",
+    "panelBottom": 216,
+    "machineTop": 226,
+    "coinVisible": true,
+    "coinTop": 686
+  },
+  "errors": [],
+  "webAudioAvailable": false
+}

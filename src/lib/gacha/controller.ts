@@ -1,6 +1,7 @@
 import { CapsulePile } from "./capsule-pile";
 import { createGachaAudio } from "./audio";
-import { capsulePalette, drawForCapsule, normalizeDrawResult } from "./catalog";
+import { capsulePalette, normalizeDrawResult } from "./catalog";
+import { createDrawGateway } from "./gateway";
 import { getGachaElements } from "./elements";
 import { preferences, readTickets } from "./preferences";
 import { createCapsuleAnimation } from "./capsule-animation";
@@ -53,8 +54,10 @@ export function initializeGacha(): () => void {
 
   const savedSound = preferences.read("sound", true);
   const savedVolume = preferences.read("volume", 40);
+  const unlimitedPoints = window.SAKITO_UNLIMITED_POINTS === true;
+  const initialPoints = unlimitedPoints ? Number.POSITIVE_INFINITY : window.SAKITO_INITIAL_POINTS ?? 120;
   const state: GachaState = {
-    phase: "idle", points: 120, tickets: readTickets(),
+    phase: "idle", points: initialPoints, tickets: readTickets(),
     sound: typeof savedSound === "boolean" ? savedSound : true,
     volume: typeof savedVolume === "number" ? savedVolume : 40,
     progress: 0, coinPointer: null, run: 0, result: null, skip: false,
@@ -112,9 +115,9 @@ export function initializeGacha(): () => void {
     ui.coinButton.disabled = !canStartRound;
     ui.coinButton.hidden = !canStartRound;
     ui.cancelCoinButton.hidden = !["charging", "coin"].includes(value);
-    const canSkip = ["throwing", "ready", "turning", "drawing", "ejecting", "reveal"].includes(value);
+    const canSkip = !state.skip && ["charging", "coin", "throwing", "ready", "turning", "drawing", "ejecting", "reveal"].includes(value);
     ui.skipButton.hidden = !canSkip;
-    ui.skipButton.disabled = !canSkip || state.skip;
+    ui.skipButton.disabled = !canSkip;
     ui.coinSlot.disabled = value !== "coin";
     ui.settingsButton.disabled = [
       "charging", "throwing", "turning", "drawing", "ejecting", "reveal",
@@ -124,6 +127,11 @@ export function initializeGacha(): () => void {
     say("");
   }
   function points(change: number) {
+    if (unlimitedPoints) {
+      state.points = initialPoints;
+      ui.pointsValue.textContent = "∞";
+      return;
+    }
     state.points = Math.max(0, state.points + change);
     ui.pointsValue.textContent = String(state.points);
     balance.classList.remove("spent");
@@ -136,6 +144,7 @@ export function initializeGacha(): () => void {
     if (navigator.vibrate) navigator.vibrate(value);
   }
   const audio = createGachaAudio({ enabled: () => state.sound, volume: () => state.volume });
+  const drawGateway = createDrawGateway();
   const sound = audio.play;
   const cancelled = () => new DOMException("Sequence cancelled", "AbortError");
   function check(run: number) {
@@ -314,19 +323,12 @@ export function initializeGacha(): () => void {
     },
   });
   async function requestResult(run: number, capsuleColor: CapsuleColor): Promise<DrawResult> {
-    if (window.SAKITO_DRAW_ENDPOINT) {
+    if (drawGateway.remote) {
       const controller = new AbortController();
       state.request = controller;
       const timeout = setTimeout(() => controller.abort(), 9000);
       try {
-        const response = await fetch(window.SAKITO_DRAW_ENDPOINT, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ cost: 10 }),
-          signal: controller.signal,
-        });
-        if (!response.ok) throw new Error("Draw unavailable");
-        const result = normalizeDrawResult(await response.json());
+        const result = await drawGateway.draw(capsuleColor, controller.signal);
         check(run);
         return result;
       } finally {
@@ -337,8 +339,8 @@ export function initializeGacha(): () => void {
     await wait(220, run);
     const type = ui.demoMode.value;
     if (type === "error") throw new Error("Simulated connection error");
-    if (type === "random") return drawForCapsule(capsuleColor);
-    return normalizeDrawResult({ type });
+    if (type !== "random") return normalizeDrawResult({ type });
+    return drawGateway.draw(capsuleColor);
   }
   function finishTurn() {
     if (!["ready", "turning"].includes(state.phase)) return;
@@ -383,7 +385,6 @@ export function initializeGacha(): () => void {
     phase,
     revealCenter,
     reduceMotion: () => reduceMotion,
-    showResult,
     sound,
     vibrate,
     wait,
@@ -409,7 +410,9 @@ export function initializeGacha(): () => void {
       const capsulePaint = pile.selectedPaint() || capsulePalette[ejectedColor];
       refillColor = pile.take(ejectedColor);
       await wait(130, run);
-      await ejectAndReveal(result, capsulePaint, run);
+      if (!state.skip) await ejectAndReveal(result, capsulePaint, run);
+      check(run);
+      showResult(result);
     } catch (error) {
       if (run !== state.run) return;
       pile.stopMix();
@@ -453,6 +456,8 @@ export function initializeGacha(): () => void {
     ui.resultKind.textContent = result.type === "gold"
       ? "大当たり"
       : isPointReward ? "はずれ・+1 pt" : isNoReward ? "はずれ" : "引換券を獲得";
+    ui.resultPrize.hidden = !isPrize;
+    ui.resultPrize.textContent = isPrize ? result.title : "";
     ui.resultStore.textContent = result.store;
     ui.resultExpiry.textContent = isPrize ? "チケット一覧に保存 · 有効期限 " + result.expiry : "";
     ui.resultTicket.classList.toggle("gold", result.type === "gold");
@@ -512,6 +517,7 @@ export function initializeGacha(): () => void {
     if (ui.skipButton.disabled) return;
     state.skip = true;
     ui.skipButton.disabled = true;
+    ui.skipButton.hidden = true;
     pendingWaits.forEach(finish => finish());
     state.animations.forEach(animation => {
       try {
@@ -520,6 +526,7 @@ export function initializeGacha(): () => void {
         // The browser may reject finishing an animation that just completed.
       }
     });
+    coin.skip().catch(() => {});
   });
   on(ui.settingsButton, "click", () => {
     const open = ui.settingsPanel.hidden;
@@ -549,7 +556,10 @@ export function initializeGacha(): () => void {
     state.sound = ui.soundToggle.checked;
     preferences.write("sound", state.sound);
     audio.update();
-    if (state.sound) sound("click");
+    if (state.sound) {
+      audio.unlock();
+      sound("click");
+    }
   });
   ui.volume.value = String(state.volume);
   on(ui.volume, "input", () => {
@@ -574,7 +584,7 @@ export function initializeGacha(): () => void {
     coin.hide();
     ui.resultDialog.close();
     ui.machine.classList.remove("cranking");
-    state.points = 120;
+    state.points = initialPoints;
     state.refundDue = false;
     state.tickets = [];
     saveTickets();

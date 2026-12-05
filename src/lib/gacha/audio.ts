@@ -13,6 +13,8 @@ export interface SoundSettings {
 export function createGachaAudio(settings: SoundSettings) {
   let context: AudioContext | null = null;
   let master: GainNode | null = null;
+  const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+  let previousSessionType: string | undefined;
 
   function audio(): AudioContext | null {
     if (!settings.enabled()) return null;
@@ -47,7 +49,6 @@ export function createGachaAudio(settings: SoundSettings) {
       }
       if (!context || !master) return null;
       update();
-      if (context.state === "suspended") context.resume().catch(() => {});
       return context;
     } catch {
       return null;
@@ -55,7 +56,38 @@ export function createGachaAudio(settings: SoundSettings) {
   }
 
   function update() {
-    if (master) master.gain.value = settings.enabled() ? settings.volume() / 100 * .18 : 0;
+    const audible = settings.enabled() && settings.volume() > 0;
+    if (master) master.gain.value = audible ? settings.volume() / 100 * .18 : 0;
+    if (!audible) restoreSession();
+  }
+
+  function restoreSession() {
+    if (!session || previousSessionType === undefined) return;
+    session.type = previousSessionType;
+    previousSessionType = undefined;
+  }
+
+  function unlock() {
+    if (!settings.enabled() || settings.volume() <= 0) return;
+    if (session && session.type !== "playback") {
+      // iOS treats Web Audio as ambient audio by default, which is muted by Silent Mode.
+      previousSessionType ??= session.type;
+      session.type = "playback";
+    }
+    const ctx = audio();
+    if (!ctx) {
+      restoreSession();
+      return;
+    }
+    if (ctx.state !== "running") {
+      // Start a source during the gesture as well as resuming the context.
+      const source = ctx.createBufferSource();
+      source.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+      source.connect(ctx.destination);
+      source.onended = () => source.disconnect();
+      source.start();
+    }
+    void ctx.resume().catch(() => {});
   }
 
   function tone(freq: number, duration = .1, offset = 0, type: OscillatorType = "triangle", power = .45) {
@@ -258,10 +290,11 @@ export function createGachaAudio(settings: SoundSettings) {
   }
 
   function dispose() {
+    restoreSession();
     if (context && context.state !== "closed") void context.close().catch(() => {});
     context = null;
     master = null;
   }
 
-  return { play, startCharge, chargePulse, update, dispose };
+  return { play, startCharge, chargePulse, unlock, update, dispose };
 }

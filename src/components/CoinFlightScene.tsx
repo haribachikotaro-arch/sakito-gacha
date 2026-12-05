@@ -14,8 +14,7 @@ type Flight = {
 type InteractiveCoin = {
   element: HTMLElement;
   charged: boolean;
-  chargeStarted?: number;
-  chargeDuration?: number;
+  chargeProgress?: { value: number };
 };
 
 type SceneState =
@@ -135,8 +134,7 @@ function Coin({ scene, onDone }: { scene: SceneState; onDone: () => void }) {
       ref.current.rotation.set(Math.PI / 2, 0, 0);
       ref.current.scale.setScalar(center.distanceTo(edge) / settings.radius);
       chargeHeight.set(center.y, settings.radius * ref.current.scale.x);
-      charge.value = scene.charged ? 1 : scene.chargeStarted === undefined ? 0
-        : THREE.MathUtils.clamp((performance.now() - scene.chargeStarted) / (scene.chargeDuration ?? 1000), 0, 1);
+      charge.value = scene.charged ? 1 : scene.chargeProgress?.value ?? 0;
       ref.current.traverse(object => {
         const material = (object as THREE.Mesh).material;
         if (!(material instanceof THREE.MeshStandardMaterial) || chargedMaterials.current.has(material)) return;

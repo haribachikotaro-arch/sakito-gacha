@@ -143,7 +143,7 @@
   justify-content: center;
   width: 220px;
   min-height: 116px;
-  padding: 24px;
+  padding: 24px 12px;
   border: 0;
   border-radius: 2px;
   color: var(--ink);
@@ -157,6 +157,10 @@
   font-size: 15px;
   font-weight: 500;
   text-align: center;
+}
+
+#revealName .ticket-qualifier {
+  white-space: nowrap;
 }
 
 .hero-capsule.split .revealed-ticket {
@@ -182,11 +186,13 @@
 }
 
 .skip-action {
-  display: none !important;
   position: fixed;
   z-index: 70;
-  bottom: max(24px, env(safe-area-inset-bottom));
-  right: max(18px, env(safe-area-inset-right));
+  bottom: 24px;
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  right: 18px;
+  right: calc(18px + env(safe-area-inset-right, 0px));
+  min-height: 44px;
   padding: 12px 16px;
   border: 1px solid #e6e6cf50;
   border-radius: 3px;
@@ -194,6 +200,17 @@
   background: #132c23aa;
   font-size: 12px;
   pointer-events: auto;
+}
+
+@media (max-width: 600px), (pointer: coarse) {
+  .skip-action {
+    top: auto;
+    bottom: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    right: 12px;
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    background: #183c30;
+  }
 }
 
 .result-dialog,
@@ -248,6 +265,14 @@ dialog::backdrop {
   line-height: 1.5;
   margin: 0;
   font-weight: 500;
+}
+
+.ticket-prize {
+  margin: 12px 0 0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .ticket-store {

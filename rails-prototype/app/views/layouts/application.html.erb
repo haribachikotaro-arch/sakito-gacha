@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <title>SAKITO ガチャ</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <%= csrf_meta_tags %>
+    <% %w[base.css coin.css results.css].each do |name| %>
+      <link rel="stylesheet" href="<%= gacha_asset_url(name) %>">
+    <% end %>
+    <%= javascript_tag do %>
+      window.SAKITO_DRAW_ENDPOINT = "/user/prizes/draw.json";
+      window.SAKITO_INITIAL_POINTS = <%= @player.points %>;
+      window.SAKITO_UNLIMITED_POINTS = true;
+    <% end %>
+    <script src="<%= gacha_asset_url("gacha.js") %>" defer></script>
+  </head>
+  <body data-phase="idle">
+    <%= yield %>
+  </body>
+</html>

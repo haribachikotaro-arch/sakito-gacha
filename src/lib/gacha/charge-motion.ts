@@ -1,4 +1,4 @@
-const CONVERGENCE_WAVE_BOUNDARIES = [0, .185, .355, .50, .625, .73, .82, .89, .95, 1] as const;
+const CONVERGENCE_WAVE_BOUNDARIES = [0, .17, .32, .45, .57, .68, .77, .85, .91, .96, 1] as const;
 
 export interface ConvergenceFrame {
   wave: number;
@@ -7,15 +7,12 @@ export interface ConvergenceFrame {
   opacity: number;
 }
 
-// The early pulses establish a beat before the faster finish.
+// Each pulse restarts at the screen edge so every convergence reaches the coin.
 export function getConvergenceFrame(progress: number, reducedMotion: boolean): ConvergenceFrame {
   const normalized = Math.max(0, Math.min(1, progress));
-  if (reducedMotion) {
-    return { wave: 0, progress: normalized, strength: 0, opacity: normalized < 1 ? 1 : 0 };
-  }
-
-  let wave = CONVERGENCE_WAVE_BOUNDARIES.length - 2;
-  for (let index = 0; index < CONVERGENCE_WAVE_BOUNDARIES.length - 1; index += 1) {
+  const waveCount = CONVERGENCE_WAVE_BOUNDARIES.length - 1;
+  let wave = waveCount - 1;
+  for (let index = 0; index < waveCount; index += 1) {
     if (normalized < CONVERGENCE_WAVE_BOUNDARIES[index + 1]) {
       wave = index;
       break;
@@ -23,11 +20,13 @@ export function getConvergenceFrame(progress: number, reducedMotion: boolean): C
   }
   const start = CONVERGENCE_WAVE_BOUNDARIES[wave];
   const end = CONVERGENCE_WAVE_BOUNDARIES[wave + 1];
-  const local = Math.max(0, Math.min(1, (normalized - start) / (end - start)));
-  const strength = wave / (CONVERGENCE_WAVE_BOUNDARIES.length - 2);
-  const approach = Math.min(1, local / .86);
+  const waveProgress = (normalized - start) / (end - start);
+  const motionFactor = reducedMotion ? .55 : 1;
+  const strength = wave / (waveCount - 1) * motionFactor;
+  // Leave time at the rim so a slow frame does not cut off the impact.
+  const approach = Math.min(1, waveProgress / .68);
   const travel = approach ** (1.55 + strength * .65);
-  const opacity = Math.max(0, Math.min(local * 12, (1 - local) / .11, 1));
+  const opacity = Math.max(0, Math.min(waveProgress * 12, (1 - waveProgress) / .11, 1)) * motionFactor;
   return { wave, progress: travel, strength, opacity };
 }
 

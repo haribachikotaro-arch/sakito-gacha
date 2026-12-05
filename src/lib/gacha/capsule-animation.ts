@@ -23,7 +23,6 @@ interface CapsuleAnimationOptions {
   phase: (phase: Phase) => void;
   revealCenter: () => { x: number; y: number };
   reduceMotion: () => boolean;
-  showResult: (result: DrawResult) => void;
   sound: (name: SoundName, duration?: number) => void;
   vibrate: (value: number | number[]) => void;
   wait: (duration: number, run: number) => Promise<void>;
@@ -39,7 +38,6 @@ export function createCapsuleAnimation({
   phase,
   revealCenter,
   reduceMotion,
-  showResult,
   sound,
   vibrate,
   wait,
@@ -252,6 +250,7 @@ export function createCapsuleAnimation({
     setHero(p.x, p.y, g.size * .58, rotation);
     ui.outlet.classList.add("is-open");
     await wait(100, run);
+    if (state.skip) return;
 
     await moveTo(g => ({ x: g.hole.left + g.hole.width * .38, y: g.hole.bottom - g.r - 2 }), {
       duration: 220,
@@ -260,6 +259,7 @@ export function createCapsuleAnimation({
       mask: true,
       easing: "cubic-bezier(.35,0,.7,1)",
     });
+    if (state.skip) return;
     ui.revealLayer.style.clipPath = "none";
 
     sound("eject");
@@ -272,6 +272,7 @@ export function createCapsuleAnimation({
       ),
       y: g.trayFloor - g.r,
     }), { duration: 190, ballistic: true, rise: g => Math.min(8, g.size * .2) });
+    if (state.skip) return;
     sound("tray");
     vibrate(7);
     await moveTo(g => ({ x: g.edgeX, y: g.trayFloor - g.r }), {
@@ -285,7 +286,7 @@ export function createCapsuleAnimation({
       surface: g,
       direction: rollDirection,
       depth: rollDepth,
-      isActive: () => run === state.run && !isDisposed(),
+      isActive: () => !state.skip && run === state.run && !isDisposed(),
       onImpact: () => sound("impact"),
       onContact: () => vibrate(4),
       onFrame: ({ x, y, angle, scale, elapsed }) => {
@@ -300,6 +301,7 @@ export function createCapsuleAnimation({
     point = () => ({ x: rolled.x, y: rolled.y });
     rotation += rolled.angle * 180 / Math.PI;
     await wait(80, run);
+    if (state.skip) return;
 
     phase("reveal");
     ui.revealLayer.style.clipPath = "none";
@@ -323,9 +325,11 @@ export function createCapsuleAnimation({
         pose(target.x, target.y, size, restingRotation + 360),
       ];
     }, 500, run);
+    if (state.skip) return;
 
     vibrate(result.type === "gold" ? [22, 35, 22] : 22);
     await anticipateOpening(run, restingRotation + 360);
+    if (state.skip) return;
 
     const openingRotation = restingRotation + 360;
     const target = revealCenter();
@@ -333,7 +337,15 @@ export function createCapsuleAnimation({
     const ticketFacing = [0, -7, 7][Math.floor(Math.random() * 3)];
     const isMiss = result.type === "none" || result.type === "miss";
     ui.revealedTicket.style.setProperty("--ticket-angle", ticketFacing - openingRotation + "deg");
-    ui.revealName.textContent = result.title;
+    const qualifier = result.title.match(/(?:（[^）]+）|\([^)]+\))$/)?.[0];
+    if (qualifier && result.title !== qualifier) {
+      const suffix = document.createElement("span");
+      suffix.className = "ticket-qualifier";
+      suffix.textContent = qualifier;
+      ui.revealName.replaceChildren(result.title.slice(0, -qualifier.length).trimEnd(), document.createElement("br"), suffix);
+    } else {
+      ui.revealName.textContent = result.title;
+    }
     ui.revealedTicket.classList.toggle("gold", result.type === "gold");
     ui.revealWord.textContent = result.type === "gold" ? "大当たり！" : isMiss ? "はずれ" : "引換券を獲得";
     ui.revealLayer.classList.remove("opening-flash");
@@ -349,7 +361,6 @@ export function createCapsuleAnimation({
     if (cueDelay) await wait(cueDelay, run);
     if (!state.skip) sound(result.type === "gold" ? "rare" : isMiss ? "miss" : "win");
     await wait(4000 - cueDelay, run);
-    showResult(result);
   }
 
   return { ejectAndReveal, hideReveal };

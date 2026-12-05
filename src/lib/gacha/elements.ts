@@ -47,6 +47,7 @@ export function getGachaElements() {
     resultDialog: element("resultDialog", HTMLDialogElement),
     resultTicket: element("resultTicket", HTMLElement),
     resultTitle: element("resultTitle", HTMLElement),
+    resultPrize: element("resultPrize", HTMLElement),
     resultKind: element("resultKind", HTMLElement),
     resultStore: element("resultStore", HTMLElement),
     resultExpiry: element("resultExpiry", HTMLElement),

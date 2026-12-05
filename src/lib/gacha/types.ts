@@ -33,8 +33,6 @@ export interface GachaState {
   result: DrawResult | null;
   skip: boolean;
   refundDue: boolean;
-  audioContext: AudioContext | null;
-  master: GainNode | null;
   animations: Set<Animation>;
   request: AbortController | null;
   returnFocus: HTMLElement | null;

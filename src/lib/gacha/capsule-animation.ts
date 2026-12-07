@@ -189,7 +189,7 @@ export function createCapsuleAnimation({
     // Recompute screen-space waypoints during resize so the capsule remains aligned with the machine.
     let point: PathPoint = g => ({
       x: g.hole.left + g.hole.width * .5,
-      y: g.hole.top + g.hole.height * .46,
+      y: g.hole.bottom - g.r - g.hole.height * .15,
     });
     let rotation = Math.random() * 360;
 
@@ -247,22 +247,21 @@ export function createCapsuleAnimation({
     ui.revealLayer.setAttribute("aria-hidden", "false");
     ui.revealWord.classList.remove("visible");
     maskOpening(g);
-    setHero(p.x, p.y, g.size * .58, rotation);
-    ui.outlet.classList.add("is-open");
-    await wait(100, run);
+    setHero(p.x, p.y, g.size * .72, rotation);
     if (state.skip) return;
 
+    ui.outlet.classList.add("is-open");
+    sound("eject");
     await moveTo(g => ({ x: g.hole.left + g.hole.width * .38, y: g.hole.bottom - g.r - 2 }), {
-      duration: 220,
-      fromScale: .58,
+      duration: 110,
+      fromScale: .72,
       dark: true,
       mask: true,
-      easing: "cubic-bezier(.35,0,.7,1)",
+      easing: "ease-out",
     });
     if (state.skip) return;
     ui.revealLayer.style.clipPath = "none";
 
-    sound("eject");
     vibrate([15, 35, 12]);
     await moveTo(g => ({
       x: clamp(
@@ -346,7 +345,7 @@ export function createCapsuleAnimation({
     } else {
       ui.revealName.textContent = result.title;
     }
-    ui.revealedTicket.classList.toggle("gold", result.type === "gold");
+    ui.revealedTicket.dataset.outcome = result.type;
     ui.revealWord.textContent = result.type === "gold" ? "大当たり！" : isMiss ? "はずれ" : "引換券を獲得";
     ui.revealLayer.classList.remove("opening-flash");
     void ui.revealLayer.offsetWidth;

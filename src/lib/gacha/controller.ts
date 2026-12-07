@@ -282,8 +282,8 @@ export function initializeGacha(): () => void {
         autoTurnFrame = requestAnimationFrame(frame);
       });
     };
-    const targets = [120, 240, 360];
-    const durations = [820, 900, 1040];
+    const targets = [TURN_DEGREES / 2, TURN_DEGREES];
+    const durations = [720, 830];
     let from = state.progress;
     for (let index = 0; index < targets.length; index += 1) {
       if (state.skip || run !== state.run) break;
@@ -311,7 +311,6 @@ export function initializeGacha(): () => void {
     reduceMotion: () => reduceMotion,
     coinCenter,
     vibrate,
-    isDisposed: () => disposed,
     onInserted: async run => {
       state.refundDue = true;
       points(-10);
@@ -350,31 +349,6 @@ export function initializeGacha(): () => void {
       if (!(error instanceof DOMException && error.name === "AbortError")) console.error(error);
     });
   }
-  async function shakeMachine(run: number) {
-    ui.machine.classList.remove("cranking");
-    const pulses = [
-      { amplitude: .55, duration: 135, pause: 58 },
-      { amplitude: .78, duration: 165, pause: 72 },
-      { amplitude: .42, duration: 125, pause: 0 }
-    ];
-    try {
-      for (const [index, pulse] of pulses.entries()) {
-        if (state.skip) break;
-        const sway = [
-          [0, 0, 0], [.25, -.8 * pulse.amplitude, -.18 * pulse.amplitude],
-          [.5, .95 * pulse.amplitude, .22 * pulse.amplitude],
-          [.75, -.55 * pulse.amplitude, -.12 * pulse.amplitude], [1, 0, 0]
-        ];
-        vibrate(index === 1 ? [4, 38, 4] : 4);
-        await animate(ui.machine, sway.map(([offset, x, tilt]) => ({
-          offset, transform: "translate3d(" + x + "px,0,0) rotate(" + tilt + "deg)"
-        })), pulse.duration, run, "ease-in-out");
-        if (pulse.pause) await wait(pulse.pause, run);
-      }
-    } finally {
-      ui.machine.style.removeProperty("transform");
-    }
-  }
   const { ejectAndReveal, hideReveal } = createCapsuleAnimation({
     ui,
     state,
@@ -396,20 +370,15 @@ export function initializeGacha(): () => void {
     try {
       const isRandomDemo = !window.SAKITO_DRAW_ENDPOINT && ui.demoMode.value === "random";
       const capsuleColor = isRandomDemo ? pile.randomColor() : "gray";
-      const resultPromise = requestResult(run, capsuleColor);
-      await Promise.all([resultPromise, shakeMachine(run)]);
-      await wait(280, run);
-      const result = await resultPromise;
+      const result = await requestResult(run, capsuleColor);
       state.result = result;
       pile.stopMix();
       ui.machine.classList.remove("cranking");
       // The selected ball passes behind the cabinet. It is never drawn above the body.
       const ejectedColor = isRandomDemo ? capsuleColor : result.color;
       pile.selectNext(ejectedColor);
-      if (!isRandomDemo) await wait(180, run);
       const capsulePaint = pile.selectedPaint() || capsulePalette[ejectedColor];
       refillColor = pile.take(ejectedColor);
-      await wait(130, run);
       if (!state.skip) await ejectAndReveal(result, capsulePaint, run);
       check(run);
       showResult(result);
@@ -450,17 +419,26 @@ export function initializeGacha(): () => void {
     const isPointReward = result.type === "none";
     const isNoReward = result.type === "miss";
     const isPrize = !isPointReward && !isNoReward;
-    ui.resultTitle.textContent = isPointReward
-      ? "+1 ptを加算しました"
-      : isNoReward ? "景品はありませんでした" : "チケットを保存しました";
+    if (isPrize) {
+      const qualifier = result.title.match(/(?:（[^）]+）|\([^)]+\))$/)?.[0];
+      if (qualifier && result.title !== qualifier) {
+        ui.resultTitle.replaceChildren(
+          result.title.slice(0, -qualifier.length).trimEnd(),
+          document.createElement("br"),
+          qualifier,
+        );
+      } else {
+        ui.resultTitle.textContent = result.title;
+      }
+    } else {
+      ui.resultTitle.textContent = isPointReward ? "+1 ptを加算しました" : "景品はありませんでした";
+    }
     ui.resultKind.textContent = result.type === "gold"
       ? "大当たり"
       : isPointReward ? "はずれ・+1 pt" : isNoReward ? "はずれ" : "引換券を獲得";
-    ui.resultPrize.hidden = !isPrize;
-    ui.resultPrize.textContent = isPrize ? result.title : "";
-    ui.resultStore.textContent = result.store;
+    ui.resultStore.textContent = isPrize && result.store ? "利用場所： " + result.store : result.store;
     ui.resultExpiry.textContent = isPrize ? "チケット一覧に保存 · 有効期限 " + result.expiry : "";
-    ui.resultTicket.classList.toggle("gold", result.type === "gold");
+    ui.resultTicket.dataset.outcome = result.type;
     ui.resultCollectionButton.hidden = !isPrize;
     ui.resultDialog.showModal();
     if (!state.skip) sound("result");
@@ -623,7 +601,6 @@ export function initializeGacha(): () => void {
     hideReveal();
     coin.hide();
     pile.destroy();
-    ui.coinEnergy.replaceChildren();
     ui.coinEdge.replaceChildren();
     ui.resultDialog.close();
     ui.collectionDialog.close();

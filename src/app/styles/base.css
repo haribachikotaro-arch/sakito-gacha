@@ -829,6 +829,7 @@ body[data-phase=turning] .status {
 
 .outlet.is-open .outlet-flap {
   transform: perspective(160px) rotateX(78deg);
+  transition-duration: .11s;
 }
 
 .outlet-tray {
@@ -882,7 +883,7 @@ body[data-phase=turning] .status {
   width: min(100%, 420px);
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  margin: 0 0 3px;
+  margin: 0 auto 3px;
   padding: 0;
   list-style: none;
 }
@@ -920,7 +921,7 @@ body[data-phase=turning] .status {
 .flow-steps li[data-state="complete"] { color: #8b6b4b; }
 .flow-steps li[data-state="complete"]::before { border-color: #b7824c; background: #d5ae76; }
 .flow-steps li[data-state="current"] { color: #5e4334; font-weight: 700; }
-.flow-steps li[data-state="current"]::before { border: 2px solid #b7783f; background: #fbf7e8; box-shadow: 0 0 0 3px #d5a4632b; }
+.flow-steps li[data-state="current"]::before { border: 2px solid #b7783f; background: #fbf7e8; }
 
 .status {
   display: none;

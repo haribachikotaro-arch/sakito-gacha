@@ -1,6 +1,12 @@
 export function GachaMachine() {
   return (
     <main className="playground" aria-label="引換券ガチャ">
+      <ol className="flow-steps" id="flowSteps" aria-label="ガチャの進行">
+        <li data-step="coin">コイン</li>
+        <li data-step="insert">投入</li>
+        <li data-step="turn">回転</li>
+        <li data-step="eject">排出</li>
+      </ol>
       <div className="scene" id="scene">
         <div className="ground" aria-hidden="true"></div>
         <div className="machine" id="machine" aria-label="角型ケースのガチャ本体">
@@ -54,12 +60,6 @@ export function GachaMachine() {
         </div>
       </div>
       <div className="play-controls">
-        <ol className="flow-steps" id="flowSteps" aria-label="ガチャの進行">
-          <li data-step="coin">コイン</li>
-          <li data-step="insert">投入</li>
-          <li data-step="turn">回転</li>
-          <li data-step="eject">排出</li>
-        </ol>
         <p className="status" id="statusText" role="status" aria-live="polite"> </p>
         <button className="coin-action" id="coinButton" type="button">
           <span className="small-coin" aria-hidden="true">S</span>

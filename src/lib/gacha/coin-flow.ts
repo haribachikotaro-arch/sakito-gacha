@@ -1,6 +1,5 @@
-import { drawCoinEnergy } from "./charge-renderer";
 import type { createGachaAudio } from "./audio";
-import { createCoinDropAnimation, getConvergenceFrame } from "./charge-motion";
+import { createCoinDropAnimation } from "./charge-motion";
 import { getGachaElements } from "./elements";
 import type { GachaState, Phase } from "./types";
 
@@ -36,7 +35,6 @@ interface CoinFlowOptions {
   reduceMotion: () => boolean;
   coinCenter: () => { x: number; y: number };
   vibrate: (value: number | number[]) => void;
-  isDisposed: () => boolean;
   onInserted: (run: number) => Promise<void>;
 }
 
@@ -56,13 +54,8 @@ export function createCoinFlow({
   reduceMotion,
   coinCenter,
   vibrate,
-  isDisposed,
   onInserted,
 }: CoinFlowOptions) {
-  let energyFrame = 0;
-  let energyCanvas: HTMLCanvasElement | null = null;
-  let stopChargeSound: (() => void) | undefined;
-  let finishEnergy: (() => void) | undefined;
   let finishFlight: (() => void) | undefined;
 
   function transform(scale = 1, turn = 0, tilt = 0, pitch = 0, perspective = 900) {
@@ -110,55 +103,6 @@ export function createCoinFlow({
     ui.coinEdge.replaceChildren(edges);
   }
 
-  function buildEnergy() {
-    if (energyFrame) cancelAnimationFrame(energyFrame);
-    energyFrame = 0;
-    const canvas = document.createElement("canvas");
-    canvas.className = "energy-ray-field";
-    canvas.setAttribute("aria-hidden", "true");
-    if (!canvas.getContext("2d")) return;
-    energyCanvas = canvas;
-    canvas.style.opacity = "0";
-    ui.coinEnergy.replaceChildren(canvas);
-  }
-
-  function startEnergy(duration: number, updateCoin: (progress: number) => void) {
-    let lastWave = -1;
-    const started = performance.now();
-    stopChargeSound = audio.startCharge(duration / 1000);
-    return new Promise<void>(resolve => {
-      finishEnergy = () => resolve();
-      const frame = (now: number) => {
-        const progress = Math.min((now - started) / duration, 1);
-        const reduced = reduceMotion();
-        const convergence = getConvergenceFrame(progress, reduced);
-        if (convergence.wave !== lastWave) {
-          lastWave = convergence.wave;
-          audio.chargePulse(convergence.strength);
-        }
-        updateCoin(progress);
-        if (energyCanvas) drawCoinEnergy(energyCanvas, ui.coinToken, convergence, reduced);
-        if (progress < 1 && !isDisposed()) energyFrame = requestAnimationFrame(frame);
-        else {
-          energyFrame = 0;
-          finishEnergy = undefined;
-          resolve();
-        }
-      };
-      energyFrame = requestAnimationFrame(frame);
-    });
-  }
-
-  function stopEnergy() {
-    if (energyFrame) cancelAnimationFrame(energyFrame);
-    energyFrame = 0;
-    stopChargeSound?.();
-    stopChargeSound = undefined;
-    finishEnergy?.();
-    finishEnergy = undefined;
-    if (energyCanvas) energyCanvas.style.opacity = "0";
-  }
-
   function slideBanner() {
     const banner = ui.gestureLabel.animate(
       [{ transform: "translateX(-105%)" }, { transform: "translateX(0)" }],
@@ -188,14 +132,10 @@ export function createCoinFlow({
   }
 
   function hide() {
-    stopEnergy();
-    ui.coinEnergy.replaceChildren();
     document.body.classList.remove("coin-swiping");
     ui.coinToken.hidden = true;
-    ui.coinEnergy.hidden = true;
     ui.coinGesture.hidden = true;
-    ui.coinToken.classList.remove("dragging", "is-charged", "charge-flash", "flying", "webgl-active");
-    ui.coinEnergy.classList.remove("bursting", "converging");
+    ui.coinToken.classList.remove("dragging", "is-charged", "flying", "webgl-active");
     ui.coinStage.style.clipPath = "";
     const pointer = state.coinPointer;
     state.coinPointer = null;
@@ -210,6 +150,10 @@ export function createCoinFlow({
 
   async function spawn() {
     if (!["idle", "error"].includes(state.phase)) return;
+    if (!document.querySelector('.coin-flight-webgl[data-webgl-ready="true"]')) {
+      toast("3D描画を利用できません。ページを再読み込みしてください。");
+      return;
+    }
     if (state.points < 10) {
       say("あと " + (10 - state.points) + " pt");
       toast("ポイントが足りません");
@@ -223,7 +167,7 @@ export function createCoinFlow({
     phase("charging");
     state.skip = false;
     ui.coinToken.disabled = true;
-    ui.coinToken.classList.remove("is-charged", "charge-flash");
+    ui.coinToken.classList.remove("is-charged");
     ui.coinToken.style.opacity = "1";
     ui.coinStage.style.clipPath = "";
     ui.coinGold.style.clipPath = goldMask(0);
@@ -232,61 +176,24 @@ export function createCoinFlow({
     const start = chargePoint();
     position(start.x, start.y);
     buildEdge();
-    buildEnergy();
-    window.dispatchEvent(new CustomEvent("sakito:coin-appearance", {
-      detail: { element: ui.coinToken, charged: false },
-    }));
-    ui.coinEnergy.hidden = false;
     ui.coinGesture.hidden = true;
-    ui.coinEnergy.classList.remove("bursting", "converging");
     say("");
-    audio.play("charge");
-    await animate(ui.coinToken, [
-      { opacity: 0, transform: transform(.8, -300) },
-      { opacity: 1, transform: transform(1, 0) },
-    ], 300, run);
-    await wait(550, run);
-
-    ui.coinEnergy.classList.add("converging");
-    const chargeDuration = 2700;
-    const energyDuration = reduceMotion() ? Math.max(1800, motionTime(chargeDuration)) : motionTime(chargeDuration);
-    const chargeProgress = { value: 0 };
-    window.dispatchEvent(new CustomEvent("sakito:coin-appearance", { detail: {
-      element: ui.coinToken,
-      charged: false,
-      chargeProgress,
-    } }));
-    await startEnergy(energyDuration, progress => {
-      chargeProgress.value = progress;
-      ui.coinGold.style.clipPath = goldMask(progress * 100);
-    });
-    check(run);
-    ui.coinGold.style.clipPath = goldMask(100);
-    await wait(120, run);
-    stopEnergy();
-    ui.coinEnergy.replaceChildren();
-    ui.coinEnergy.classList.remove("converging");
-
-    const chargedRect = ui.coinToken.getBoundingClientRect();
-    ui.coinEnergy.style.setProperty("--energy-x", chargedRect.left + chargedRect.width / 2 + "px");
-    ui.coinEnergy.style.setProperty("--energy-y", chargedRect.top + chargedRect.height / 2 + "px");
-    ui.coinEnergy.classList.add("bursting");
-    ui.coinEnergy.hidden = false;
+    const duration = 680;
+    const launch = { started: performance.now(), duration: motionTime(duration) };
+    window.dispatchEvent(new CustomEvent("sakito:coin-appearance", {
+      detail: { element: ui.coinToken, charged: false, launch: reduceMotion() ? undefined : launch },
+    }));
     if (!reduceMotion()) {
-      const particles = Array.from({ length: 54 }, (_, index) => {
-        const particle = document.createElement("span");
-        const angle = index * 2.39996;
-        const radius = chargedRect.width * (.58 + (index % 11) * .105);
-        particle.className = "coin-burst-particle";
-        particle.style.setProperty("--spark-x", Math.cos(angle) * radius + "px");
-        particle.style.setProperty("--spark-y", Math.sin(angle) * radius + "px");
-        particle.style.setProperty("--spark-size", 2 + index % 3 + "px");
-        return particle;
-      });
-      ui.coinEnergy.append(...particles);
+      audio.play("toss");
+      await animate(ui.coinToken, [
+        { top: `${document.documentElement.clientHeight + ui.coinToken.offsetHeight / 2}px` },
+        { top: `${start.y}px` },
+      ], duration, run, "cubic-bezier(.18,.68,.34,1)");
     }
-    ui.coinToken.classList.add("is-charged", "charge-flash");
-    audio.play("burst");
+    position(start.x, start.y);
+    ui.coinGold.style.clipPath = goldMask(100);
+    ui.coinToken.classList.add("is-charged");
+    audio.play("metal");
     window.dispatchEvent(new CustomEvent("sakito:coin-appearance", {
       detail: { element: ui.coinToken, charged: true },
     }));
@@ -299,9 +206,6 @@ export function createCoinFlow({
 
     const landing = dock();
     position(landing.x, landing.y);
-    ui.coinEnergy.hidden = true;
-    ui.coinEnergy.classList.remove("bursting");
-    ui.coinEnergy.replaceChildren();
     phase("coin");
     ui.coinToken.disabled = false;
     ui.coinGesture.hidden = false;
@@ -338,7 +242,7 @@ export function createCoinFlow({
     audio.unlock();
     const run = state.run;
     ui.coinToken.disabled = true;
-    ui.coinToken.classList.remove("dragging", "charge-flash");
+    ui.coinToken.classList.remove("dragging");
     ui.coinToken.classList.add("flying");
     ui.coinGesture.hidden = true;
     document.body.classList.remove("dragging");

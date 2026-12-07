@@ -10,4 +10,4 @@ RUN bundle install
 COPY . .
 
 EXPOSE 3000
-CMD ["sh", "-lc", "rm -f /tmp/rails-prototype.pid && bin/rails db:prepare db:seed && bin/rails server --pid /tmp/rails-prototype.pid -b 0.0.0.0 -p 3000"]
+CMD ["sh", "-lc", "rm -f /tmp/rails-prototype.pid && ruby bin/rails db:prepare db:seed && ruby bin/rails server --pid /tmp/rails-prototype.pid -b 0.0.0.0 -p 3000"]

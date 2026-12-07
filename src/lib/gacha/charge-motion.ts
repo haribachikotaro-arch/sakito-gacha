@@ -1,35 +1,3 @@
-const CONVERGENCE_WAVE_BOUNDARIES = [0, .17, .32, .45, .57, .68, .77, .85, .91, .96, 1] as const;
-
-export interface ConvergenceFrame {
-  wave: number;
-  progress: number;
-  strength: number;
-  opacity: number;
-}
-
-// Each pulse restarts at the screen edge so every convergence reaches the coin.
-export function getConvergenceFrame(progress: number, reducedMotion: boolean): ConvergenceFrame {
-  const normalized = Math.max(0, Math.min(1, progress));
-  const waveCount = CONVERGENCE_WAVE_BOUNDARIES.length - 1;
-  let wave = waveCount - 1;
-  for (let index = 0; index < waveCount; index += 1) {
-    if (normalized < CONVERGENCE_WAVE_BOUNDARIES[index + 1]) {
-      wave = index;
-      break;
-    }
-  }
-  const start = CONVERGENCE_WAVE_BOUNDARIES[wave];
-  const end = CONVERGENCE_WAVE_BOUNDARIES[wave + 1];
-  const waveProgress = (normalized - start) / (end - start);
-  const motionFactor = reducedMotion ? .55 : 1;
-  const strength = wave / (waveCount - 1) * motionFactor;
-  // Leave time at the rim so a slow frame does not cut off the impact.
-  const approach = Math.min(1, waveProgress / .68);
-  const travel = approach ** (1.55 + strength * .65);
-  const opacity = Math.max(0, Math.min(waveProgress * 12, (1 - waveProgress) / .11, 1)) * motionFactor;
-  return { wave, progress: travel, strength, opacity };
-}
-
 export interface CoinDropAnimation {
   duration: number;
   frames: Keyframe[];

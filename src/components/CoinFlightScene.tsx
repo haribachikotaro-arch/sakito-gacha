@@ -1,7 +1,7 @@
 "use client";
 
 import { Canvas, useFrame } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
 
 type Flight = {
@@ -14,7 +14,7 @@ type Flight = {
 type InteractiveCoin = {
   element: HTMLElement;
   charged: boolean;
-  chargeProgress?: { value: number };
+  launch?: { started: number; duration: number };
 };
 
 type SceneState =
@@ -131,10 +131,13 @@ function Coin({ scene, onDone }: { scene: SceneState; onDone: () => void }) {
       const center = world(bounds, 0.12);
       const edge = world(new DOMRect(bounds.right, bounds.top, 0, bounds.height), 0.12);
       ref.current.position.copy(center);
-      ref.current.rotation.set(Math.PI / 2, 0, 0);
+      const launch = scene.launch;
+      const progress = launch ? (performance.now() - launch.started) / launch.duration : 0;
+      const spin = THREE.MathUtils.smoothstep(progress, 0, 1);
+      ref.current.rotation.set(Math.PI / 2 + spin * 4 * Math.PI, spin * 2 * Math.PI, 0);
       ref.current.scale.setScalar(center.distanceTo(edge) / settings.radius);
       chargeHeight.set(center.y, settings.radius * ref.current.scale.x);
-      charge.value = scene.charged ? 1 : scene.chargeProgress?.value ?? 0;
+      charge.value = scene.charged ? 1 : THREE.MathUtils.smoothstep(progress, .36, .98);
       ref.current.traverse(object => {
         const material = (object as THREE.Mesh).material;
         if (!(material instanceof THREE.MeshStandardMaterial) || chargedMaterials.current.has(material)) return;
@@ -178,8 +181,11 @@ function Coin({ scene, onDone }: { scene: SceneState; onDone: () => void }) {
     const endDistance = (eye - .12) * start.width / diameter;
     const depth = eye - THREE.MathUtils.lerp(eye - .12, endDistance, THREE.MathUtils.smoothstep(travel, 0, 1) ** 1.5);
     ref.current.position.copy(world(new DOMRect(x, y, 0, 0), depth));
-    const spinTime = travel + strength * .6 * travel * (1 - travel);
-    ref.current.rotation.set(Math.PI / 2 + 8 * Math.PI * THREE.MathUtils.smoothstep(spinTime, 0, .99), 0, 0);
+    const rise = Math.min(t / riseEnd, 1);
+    const turns = t < riseEnd
+      ? 3 * (rise + strength * .35 * rise * (1 - rise))
+      : 3 + 2.75 * descent + .25 * (1 - (1 - insertion) ** 2);
+    ref.current.rotation.set(Math.PI / 2 + turns * 2 * Math.PI, 0, 0);
     if (occluder.current) {
       // A stationary depth-only front lip covers everything below the aperture.
       const maskZ = depth + settings.radius * ref.current.scale.x * 1.1;
@@ -217,8 +223,21 @@ function Coin({ scene, onDone }: { scene: SceneState; onDone: () => void }) {
   </mesh></>;
 }
 
+class CoinCanvasBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
 export function CoinFlightScene() {
   const [scene, setScene] = useState<SceneState | null>(null);
+  const [ready, setReady] = useState(false);
   useEffect(() => {
     const start = (event: Event) => {
       const detail = (event as CustomEvent<Flight>).detail;
@@ -242,12 +261,17 @@ export function CoinFlightScene() {
     setScene(null);
     window.dispatchEvent(new Event("sakito:coin-flight-complete"));
   };
-  return <div className="coin-flight-webgl" aria-hidden="true" hidden={!scene}>
-    <Canvas style={{ pointerEvents: "none" }} camera={{ position: [0, 0, 7], fov: 35 }} dpr={[1, 2]} gl={{ alpha: true, antialias: true }}>
+  return <div className="coin-flight-webgl" aria-hidden="true" data-webgl-ready={ready}
+    style={{ visibility: scene ? "visible" : "hidden" }}>
+    <CoinCanvasBoundary>
+    <Canvas style={{ pointerEvents: "none" }} camera={{ position: [0, 0, 7], fov: 35 }} dpr={[1, 2]}
+      gl={{ alpha: true, antialias: true, powerPreference: "default" }}
+      onCreated={() => setReady(true)}>
       <ambientLight intensity={1.4} />
       <directionalLight position={[-3, 4, 5]} intensity={4} color="#fafcff" />
       <pointLight position={[0, 1, 3]} intensity={3} color="#edf4ff" />
       {scene && <Coin scene={scene} onDone={done} />}
     </Canvas>
+    </CoinCanvasBoundary>
   </div>;
 }

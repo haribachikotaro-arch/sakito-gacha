@@ -1,27 +1,85 @@
-# SAKITO Rails prototype
+# SAKITO ガチャ Rails プロトタイプ
 
-This standalone Rails 8 app serves the existing gacha interface and handles point balance and draws in SQLite. The draw controller returns the JSON shape expected by the browser gacha gateway. The Rails app runs without Node; its browser bundle is checked in under `public/gacha/gacha.js`.
+このフォルダーだけで起動できる、ガチャ画面のRailsプロトタイプです。Rails 8、Ruby 3.3、SQLiteを使います。ガチャ画面の配信と抽選APIはRailsが担当し、ブラウザー側の演出は同梱済みのファイルを使います。
 
-## Run
+## 起動に必要なもの
 
-Requires Docker Desktop. From this directory:
+- Docker Desktop（WindowsまたはMac）、またはDocker EngineとDocker Compose v2（Linux）
+- Dockerが起動していること
+- ホストPCの4180番ポートが空いていること
 
-```powershell
+Ruby、Rails、Node.jsをホストPCへ個別にインストールしなくても起動できます。WindowsではDocker DesktopのWSL 2バックエンドを有効にしてください。
+
+## 起動方法
+
+1. このリポジトリをPCへクローンするか、`rails-prototype` フォルダーを受け取ります。
+2. Docker Desktop（LinuxではDocker Engine）を起動します。
+3. ターミナルでこのフォルダーへ移動します。
+4. 次のコマンドを実行します。
+
+```sh
 docker compose up --build
 ```
 
-Open <http://localhost:4180/>. The prototype shows an unlimited point balance so draws can be repeated without running out. Prize and draw records are saved to SQLite.
+初回はRubyイメージやGemの取得、アプリのビルドに時間がかかります。ログにRailsの起動完了が表示されたら、ブラウザーで次を開いてください。
 
-## Rebuild the browser bundle
+<http://localhost:4180/>
 
-Node is needed only when rebuilding the interface bundle after editing the original React/Three.js source:
+ガチャを試すため、ポイント残高は無制限のプロトタイプ設定です。抽選結果と履歴はSQLiteへ保存されます。
+
+## 停止とデータ
+
+起動中のターミナルで `Ctrl+C` を押して停止します。別のターミナルから停止する場合は、このフォルダーで実行してください。
+
+```sh
+docker compose down
+```
+
+抽選履歴などのSQLiteデータはDockerの `gacha_data` ボリュームに保存され、通常の停止では残ります。データを含めて初期化する場合だけ、次を実行します。**この操作で保存データも削除されます。**
+
+```sh
+docker compose down --volumes
+```
+
+## 4180番ポートが使用中の場合
+
+`compose.yaml` の `ports` を、例えば次のように変更します。
+
+```yaml
+ports:
+  - "4181:3000"
+```
+
+再起動後は <http://localhost:4181/> を開きます。左側の番号がPC側のポート、右側の `3000` がコンテナ内のポートです。
+
+## ガチャ画面を編集する場合
+
+Railsを起動するだけならNode.jsは不要です。React／Three.jsの画面ソースを変更して配信ファイルを作り直す場合は、親プロジェクトのフロントエンドソースとNode.jsが必要です。
+
+WindowsのPowerShellで、このフォルダーから次を実行すると、画面のJavaScriptとCSSを `public/gacha/` へ反映します。
 
 ```powershell
 .\build-gacha.ps1
 ```
 
-The Rails server and database do not use Node.
+この処理はNode.jsの `npx esbuild` を使います。画面ソースを変更していない場合は実行不要です。別のPCでこのフォルダーだけを受け取った場合、同梱済みの `public/gacha/` をそのまま配信できます。ソースから再ビルドするには、親プロジェクトを含むリポジトリとNode.jsも用意してください。
 
-## Integration boundary
+## よくある確認
 
-The browser posts to `POST /user/prizes/draw.json` with Rails' CSRF token. The prototype's points and prize catalog are isolated from the main SAKITO Rails app. Replacing this prototype backend with the main app requires mapping this endpoint to its authenticated `Prize`, `PrizeRate`, and `RolledPrize` transaction and returning the same draw JSON. The main Rails project is not edited by this prototype.
+Dockerの状態を確認します。
+
+```sh
+docker compose ps
+```
+
+ログを確認します。
+
+```sh
+docker compose logs -f web
+```
+
+起動できない場合は、Dockerが起動していることと、4180番ポートが他のアプリに使われていないことを確認してください。
+
+## SAKITO本体との関係
+
+これは本体サイトとは独立した試作用アプリです。ポイント残高と抽選APIはプロトタイプ専用で、本番の認証、ポイント、景品データとは接続していません。本体Railsアプリへ統合する場合は、認証済みユーザーの抽選処理へAPIを接続する必要があります。

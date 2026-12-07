@@ -2,7 +2,6 @@ export function GachaOverlays() {
   return (
     <>
       <div className="coin-spotlight" id="coinSpotlight" aria-hidden="true"></div>
-      <div className="coin-energy" id="coinEnergy" aria-hidden="true" hidden></div>
       <div className="coin-stage" id="coinStage">
         <button className="coin-token" id="coinToken" type="button" aria-label="コイン。上にはじくと投入できます。Enterでも投げられます" hidden>
           <span className="coin-shell coin-ghost" aria-hidden="true">
@@ -61,7 +60,11 @@ export function GachaOverlays() {
           <span className="shell shell-top"></span>
           <span className="shell shell-bottom"></span>
           <div className="revealed-ticket" id="revealedTicket">
-            <span id="revealName"></span>
+            <span className="revealed-ticket-mark" aria-hidden="true">S</span>
+            <div className="revealed-ticket-copy">
+              <span className="revealed-ticket-brand" aria-hidden="true">SAKITO</span>
+              <span id="revealName"></span>
+            </div>
           </div>
         </div>
         <p className="reveal-word" id="revealWord" aria-hidden="true"></p>
@@ -69,11 +72,11 @@ export function GachaOverlays() {
       <button className="skip-action" id="skipButton" type="button" hidden>スキップ</button>
 
       <dialog className="result-dialog" id="resultDialog" aria-labelledby="resultTitle">
+        <div className="result-brand" aria-hidden="true">SAKITO</div>
         <button className="dialog-close" id="closeResultButton" aria-label="結果を閉じる" type="button">×</button>
         <div className="result-ticket" id="resultTicket">
           <p className="ticket-kind" id="resultKind">引換券</p>
           <h1 id="resultTitle"></h1>
-          <p className="ticket-prize" id="resultPrize" hidden></p>
           <p className="ticket-store" id="resultStore"></p>
           <p className="ticket-expiry" id="resultExpiry"></p>
         </div>

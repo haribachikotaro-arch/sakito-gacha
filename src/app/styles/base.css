@@ -998,3 +998,28 @@ body[data-phase=turning] .status {
   color: var(--muted);
 }
 
+
+.machine.latched .handle-dial { animation: handle-rebound 155ms ease-out; }
+@media (prefers-reduced-motion: no-preference) {
+  .machine.latched { animation: cabinet-latch 390ms ease-out; }
+}
+@keyframes cabinet-latch {
+  0%, 100% { transform: none; }
+  20% { transform: translate(2px, 4px) rotate(.65deg); }
+  47% { transform: translate(-2px, -2px) rotate(-.4deg); }
+  73% { transform: translate(1px, 1px) rotate(.15deg); }
+}
+@keyframes handle-rebound {
+  0%, 100% { transform: rotate(var(--rotation)); }
+  36% { transform: rotate(calc(var(--rotation) - 2deg)); }
+}
+
+.machine.latched .handle-grip::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(110deg, transparent, #fff1bb, transparent) 110% 0 / 220% 100%;
+  animation: brass-glint 170ms ease-out both;
+}
+@keyframes brass-glint { to { opacity: 0; background-position: 0 0; } }

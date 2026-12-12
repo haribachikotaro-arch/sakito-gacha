@@ -1,4 +1,4 @@
-export type SoundName =
+export type SoundName = "point" | "paper"
   | "pull" | "tension" | "latch"
   | "toss" | "coin" | "metal" | "click" | "crank" | "impact"
   | "detent" | "eject" | "tray" | "shakeLight" | "shake" | "open"
@@ -173,8 +173,9 @@ export function createGachaAudio(settings: SoundSettings) {
       sweep(320, 160, .075, 0, "triangle", .16);
     }
     if (name === "detent") {
-      noise(.09, 0, .28, "bandpass", 950);
-      tone(196, .13, 0, "triangle", .25);
+      noise(.11, 0, .46, "bandpass", 930);
+      sweep(210, 95, .16, 0, "triangle", .33);
+      noise(.07, .055, .3, "lowpass", 520);
     }
     if (name === "impact") {
       noise(.11, 0, .44, "lowpass", 580);
@@ -207,7 +208,14 @@ export function createGachaAudio(settings: SoundSettings) {
       tone(1568, .18, .04, "sine", .22);
       tone(2349, .18, .075, "sine", .16);
     }
+    if (name === "paper") noise(.05, 0, .27, "highpass", 2500);
+    if (name === "point") {
+      noise(.04, 0, .35, "highpass", 2900);
+      tone(880, .13);
+      tone(1175, .14, .08);
+    }
     if (name === "rare" || name === "win") {
+      noise(.04, 0, .38, "highpass", 2900);
       const notes = name === "rare" ? [1047, 1319, 1568, 2093] : [1047, 1319, 1568];
       for (const [index, note] of notes.entries()) {
         const offset = index * .075;

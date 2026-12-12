@@ -88,6 +88,7 @@ export function createCapsuleAnimation({
       sound(cue, motionTime(duration));
       vibrate(8);
       await tremble(strength, duration, run, rotation);
+      if (cue === "shake" && !state.skip) ui.heroCapsule.classList.add("primed");
       await wait(pause, run);
     }
     check(run);
@@ -103,7 +104,7 @@ export function createCapsuleAnimation({
     ui.heroCapsule.style.filter = "";
     ui.scene.removeAttribute("aria-busy");
     ui.revealLayer.setAttribute("aria-hidden", "true");
-    ui.heroCapsule.classList.remove("split");
+    ui.heroCapsule.classList.remove("split", "primed", "cracked");
     ui.revealWord.classList.remove("visible");
     ui.outlet.classList.remove("is-open");
     document.body.style.overflow = "";
@@ -240,7 +241,7 @@ export function createCapsuleAnimation({
     let g = geometry();
     let p = point(g);
     ui.heroCapsule.style.setProperty("--capsule", capsulePaint);
-    ui.heroCapsule.classList.remove("split");
+    ui.heroCapsule.classList.remove("split", "primed");
     Object.assign(ui.heroCapsule.style, { opacity: "1", filter: "brightness(.5)", clipPath: "none" });
     ui.revealLayer.classList.remove("focused");
     ui.revealLayer.hidden = false;
@@ -309,57 +310,59 @@ export function createCapsuleAnimation({
     ui.scene.setAttribute("aria-busy", "true");
     const restingPoint = point;
     const restingRotation = ((rotation % 360) + 360) % 360;
+    // A vertical seam lets the two halves separate sideways in screen space.
+    const openingRotation = 90 + Math.round((restingRotation - 90) / 360) * 360;
     g = geometry();
     p = restingPoint(g);
     setHero(p.x, p.y, g.size, restingRotation);
 
-    await animate(ui.heroCapsule, () => {
+    if (reduceMotion()) {
+      const center = revealCenter();
+      setHero(center.x, center.y, Math.min(190, innerWidth * .4), 0);
+    } else await animate(ui.heroCapsule, () => {
       const g = geometry();
       const p = restingPoint(g);
       const target = revealCenter();
       const size = Math.min(190, innerWidth * .4);
       return [
         pose(p.x, p.y, g.size, restingRotation),
+
         pose(target.x + 8, target.y - 18, size * 1.08, restingRotation + 22, { offset: .78 }),
-        pose(target.x, target.y, size, restingRotation + 360),
+        pose(target.x, target.y, size, openingRotation),
       ];
     }, 500, run);
     if (state.skip) return;
 
-    vibrate(result.type === "gold" ? [22, 35, 22] : 22);
-    await anticipateOpening(run, restingRotation + 360);
+    const gold = result.type === "gold";
+    const prize = gold || result.type === "normal";
+    ui.heroCapsule.dataset.outcome = result.type;
+    const reduced = reduceMotion();
+    if (!reduced) {
+      vibrate(gold ? [22, 35, 22] : 22);
+      await anticipateOpening(run, openingRotation);
+      if (state.skip) return;
+    }
+    if (reduced) await wait(60, run);
     if (state.skip) return;
 
-    const openingRotation = restingRotation + 360;
-    const target = revealCenter();
-    setHero(target.x, target.y, Math.min(190, innerWidth * .4), openingRotation);
-    const ticketFacing = [0, -7, 7][Math.floor(Math.random() * 3)];
-    const isMiss = result.type === "none" || result.type === "miss";
-    ui.revealedTicket.style.setProperty("--ticket-angle", ticketFacing - openingRotation + "deg");
-    const qualifier = result.title.match(/(?:（[^）]+）|\([^)]+\))$/)?.[0];
-    if (qualifier && result.title !== qualifier) {
-      const suffix = document.createElement("span");
-      suffix.className = "ticket-qualifier";
-      suffix.textContent = qualifier;
-      ui.revealName.replaceChildren(result.title.slice(0, -qualifier.length).trimEnd(), document.createElement("br"), suffix);
-    } else {
-      ui.revealName.textContent = result.title;
+    if (!reduced) {
+      ui.heroCapsule.classList.add("cracked");
+      await wait(140, run);
+      if (state.skip) return;
+      ui.revealLayer.classList.add("opening-flash");
     }
-    ui.revealedTicket.dataset.outcome = result.type;
-    ui.revealWord.textContent = result.type === "gold" ? "大当たり！" : isMiss ? "はずれ" : "引換券を獲得";
-    ui.revealLayer.classList.remove("opening-flash");
-    void ui.revealLayer.offsetWidth;
-    ui.revealLayer.classList.add("opening-flash");
+    sound(gold ? "rare" : prize ? "win" : result.type === "none" ? "point" : "miss");
+    vibrate(gold ? 32 : 16);
+    if (!reduced) await wait(760, run);
+    if (state.skip) return;
+    if (prize) {
+      ui.revealedTicket.dataset.outcome = result.type;
+      ui.revealedTicket.style.setProperty("--ticket-angle", `${reduced ? 0 : -openingRotation}deg`);
+      ui.revealName.replaceChildren(...Array.from(ui.resultTitle.childNodes, node => node.cloneNode(true)));
+      ui.revealStore.textContent = ui.resultStore.textContent;
+    }
     ui.heroCapsule.classList.add("split");
-    ui.revealWord.classList.add("visible");
-    sound("open");
-    vibrate([14, 25, 14]);
-    ui.liveRegion.textContent = result.title;
-
-    const cueDelay = reduceMotion() ? 0 : 680;
-    if (cueDelay) await wait(cueDelay, run);
-    if (!state.skip) sound(result.type === "gold" ? "rare" : isMiss ? "miss" : "win");
-    await wait(4000 - cueDelay, run);
+    if (!reduced) await wait(prize ? 2200 : 360, run);
   }
 
   return { ejectAndReveal, hideReveal };

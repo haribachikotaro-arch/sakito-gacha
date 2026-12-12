@@ -59,11 +59,18 @@ export function GachaOverlays() {
         <div className="hero-capsule" id="heroCapsule" aria-hidden="true">
           <span className="shell shell-top"></span>
           <span className="shell shell-bottom"></span>
+          <span className="capsule-seam"></span>
+          <span className="capsule-stars" aria-hidden="true">
+            {Array.from({ length: 8 }, (_, index) => (
+              <span key={index} style={{ rotate: `${index * 45 + 12}deg` }}><i>✦</i></span>
+            ))}
+          </span>
           <div className="revealed-ticket" id="revealedTicket">
             <span className="revealed-ticket-mark" aria-hidden="true">S</span>
             <div className="revealed-ticket-copy">
               <span className="revealed-ticket-brand" aria-hidden="true">SAKITO</span>
               <span id="revealName"></span>
+              <span className="revealed-ticket-store" id="revealStore"></span>
             </div>
           </div>
         </div>
@@ -75,6 +82,7 @@ export function GachaOverlays() {
         <div className="result-brand" aria-hidden="true">SAKITO</div>
         <button className="dialog-close" id="closeResultButton" aria-label="結果を閉じる" type="button">×</button>
         <div className="result-ticket" id="resultTicket">
+          <span className="ticket-crest" aria-hidden="true">S</span>
           <p className="ticket-kind" id="resultKind">引換券</p>
           <h1 id="resultTitle"></h1>
           <p className="ticket-store" id="resultStore"></p>

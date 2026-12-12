@@ -57,6 +57,8 @@ export function createCoinFlow({
   onInserted,
 }: CoinFlowOptions) {
   let finishFlight: (() => void) | undefined;
+  let hoverStart: NonNullable<typeof state.coinPointer> | null = null;
+  let mousePosition: NonNullable<typeof state.coinPointer> | null = null;
 
   function transform(scale = 1, turn = 0, tilt = 0, pitch = 0, perspective = 900) {
     return `translate(-50%, -50%) perspective(${perspective}px) rotateX(${pitch}deg) rotateY(${turn}deg) rotateZ(${tilt}deg) scale(${scale})`;
@@ -132,6 +134,7 @@ export function createCoinFlow({
   }
 
   function hide() {
+    hoverStart = null;
     document.body.classList.remove("coin-swiping");
     ui.coinToken.hidden = true;
     ui.coinGesture.hidden = true;
@@ -208,6 +211,9 @@ export function createCoinFlow({
     position(landing.x, landing.y);
     phase("coin");
     ui.coinToken.disabled = false;
+    if (mousePosition && ui.coinToken.contains(document.elementFromPoint(mousePosition.startX, mousePosition.startY))) {
+      hoverStart = { ...mousePosition, startedAt: performance.now() };
+    }
     ui.coinGesture.hidden = false;
     ui.gestureLabel.hidden = false;
     layoutGuide();
@@ -300,6 +306,49 @@ export function createCoinFlow({
     position(landing.x, landing.y - Math.max(0, Math.min(maxLift, rise)));
   }
 
+  function flick(rise: number, elapsed: number) {
+    ui.gestureLabel.hidden = true;
+    dragUp(rise);
+    const speed = rise / Math.max(16, elapsed);
+    const strength = Math.max(0, Math.min(1, (speed - .16) / 1.3));
+    void throwCoin(strength);
+  }
+
+  on(ui.coinToken, "pointerenter", e => {
+    if (state.phase !== "coin" || ui.coinToken.disabled || e.pointerType !== "mouse" || e.buttons !== 0) return;
+    if (hoverStart?.id === e.pointerId) return;
+    hoverStart = { id: e.pointerId, startX: e.clientX, startY: e.clientY, startedAt: e.timeStamp };
+  });
+
+  function rememberMouse(e: PointerEvent) {
+    if (e.pointerType !== "mouse") return;
+    mousePosition = e.buttons === 0
+      ? { id: e.pointerId, startX: e.clientX, startY: e.clientY, startedAt: e.timeStamp }
+      : null;
+  }
+  on(document, "pointerup", rememberMouse);
+  on(document, "pointermove", e => {
+    rememberMouse(e);
+    const start = hoverStart;
+    if (!start || e.pointerId !== start.id || e.buttons !== 0 || state.phase !== "coin") return;
+    const rise = start.startY - e.clientY;
+    const sideways = Math.abs(e.clientX - start.startX);
+    if (rise >= 24 && rise >= sideways) {
+      hoverStart = null;
+      flick(rise, e.timeStamp - start.startedAt);
+    } else if (!(e.target instanceof Node && ui.coinToken.contains(e.target))) {
+      hoverStart = null;
+    }
+  });
+  function clearMouse() {
+    hoverStart = null;
+    mousePosition = null;
+  }
+  on(document, "pointerout", e => {
+    if (e.pointerType === "mouse" && e.relatedTarget === null) clearMouse();
+  });
+  on(window, "blur", clearMouse);
+
   function release(e: PointerEvent, interrupted = false) {
     const pointer = state.coinPointer;
     if (!pointer || pointer.id !== e.pointerId) return;
@@ -315,15 +364,13 @@ export function createCoinFlow({
       position(landing.x, landing.y);
       return;
     }
-    dragUp(rise);
-    const speed = rise / Math.max(16, e.timeStamp - pointer.startedAt);
-    const strength = Math.max(0, Math.min(1, (speed - .16) / 1.3));
-    void throwCoin(strength);
+    flick(rise, e.timeStamp - pointer.startedAt);
   }
 
   on(ui.coinToken, "pointerdown", e => {
     if (state.phase !== "coin" || ui.coinToken.disabled || state.coinPointer || !e.isPrimary || e.button !== 0) return;
     e.preventDefault();
+    hoverStart = null;
     window.getSelection()?.removeAllRanges();
     state.coinPointer = { id: e.pointerId, startX: e.clientX, startY: e.clientY, startedAt: e.timeStamp };
     ui.coinToken.setPointerCapture(e.pointerId);

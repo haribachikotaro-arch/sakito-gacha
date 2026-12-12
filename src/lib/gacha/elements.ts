@@ -41,6 +41,7 @@ export function getGachaElements() {
     revealLayer: element("revealLayer", HTMLElement),
     heroCapsule: element("heroCapsule", HTMLElement),
     revealName: element("revealName", HTMLElement),
+    revealStore: element("revealStore", HTMLElement),
     revealWord: element("revealWord", HTMLElement),
     skipButton: element("skipButton", HTMLButtonElement),
     resultDialog: element("resultDialog", HTMLDialogElement),

@@ -56,6 +56,8 @@ export function GachaOverlays() {
       <div className="reveal-layer" id="revealLayer" aria-hidden="true" hidden>
         <div className="reveal-glow" aria-hidden="true"></div>
         <div className="reveal-rays" aria-hidden="true"></div>
+        <div className="batch-reveal" id="batchReveal" hidden></div>
+        <div className="batch-archive" id="batchArchive" hidden></div>
         <div className="hero-capsule" id="heroCapsule" aria-hidden="true">
           <span className="shell shell-top"></span>
           <span className="shell shell-bottom"></span>
@@ -81,6 +83,10 @@ export function GachaOverlays() {
       <dialog className="result-dialog" id="resultDialog" aria-labelledby="resultTitle">
         <div className="result-brand" aria-hidden="true">SAKITO</div>
         <button className="dialog-close" id="closeResultButton" aria-label="結果を閉じる" type="button">×</button>
+        <section id="batchResult" aria-labelledby="batchResultTitle" hidden>
+          <h1 id="batchResultTitle">10連ガチャの結果</h1>
+          <ol className="batch-tickets" id="batchTickets"></ol>
+        </section>
         <div className="result-ticket" id="resultTicket">
           <span className="ticket-crest" aria-hidden="true">S</span>
           <p className="ticket-kind" id="resultKind">引換券</p>

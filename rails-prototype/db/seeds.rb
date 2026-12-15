@@ -13,9 +13,11 @@ prizes = [
   ["black", "景品なし", "ポイントは加算されません", 2]
 ]
 
+outcomes = { "gray" => "none", "black" => "miss", "gold" => "gold" }
+
 prizes.each do |color, title, store, weight|
   GachaPrize.find_or_initialize_by(title: title).update!(
-    outcome_type: color == "gray" ? "none" : color == "black" ? "miss" : color == "gold" ? "gold" : "normal",
+    outcome_type: outcomes.fetch(color, "normal"),
     capsule_color: color,
     store: store,
     weight: weight,

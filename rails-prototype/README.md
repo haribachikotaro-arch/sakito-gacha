@@ -25,7 +25,7 @@ docker compose up --build
 
 <http://localhost:4180/>
 
-ガチャを試すため、ポイント残高は無制限のプロトタイプ設定です。抽選結果と履歴はSQLiteへ保存されます。
+初回は120 ptから始まります。単発は10 pt、10連は100 ptで、残高が100 pt以上のときに10連を選べます。残高と抽選履歴はSQLiteへ保存されます。演出確認で残高を無制限にする場合は、Composeの環境変数 `SAKITO_UNLIMITED_POINTS` に `true` を指定して起動してください。
 
 ## 停止とデータ
 

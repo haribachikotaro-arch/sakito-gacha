@@ -4,6 +4,12 @@ export type Phase = "idle" | "charging" | "coin" | "throwing"
 export type PrizeKind = "gold" | "normal";
 export type DrawKind = PrizeKind | "none" | "miss";
 export type CapsuleColor = "gold" | "black" | "gray" | "blue" | "orange" | "green" | "red" | "purple";
+export type DrawCount = 1 | 10;
+export const COIN_COST = 10;
+
+export const canStartRound = (phase: Phase) => phase === "idle" || phase === "error";
+export const canCancelCoin = (phase: Phase) => phase === "charging" || phase === "coin";
+export const canTurn = (phase: Phase) => phase === "ready" || phase === "turning";
 
 export interface DrawResult {
   type: DrawKind;
@@ -27,6 +33,7 @@ export interface CoinPointer {
 
 export interface GachaState {
   phase: Phase;
+  drawCount: DrawCount;
   points: number;
   tickets: SavedTicket[];
   sound: boolean;
@@ -34,7 +41,6 @@ export interface GachaState {
   progress: number;
   coinPointer: CoinPointer | null;
   run: number;
-  result: DrawResult | null;
   skip: boolean;
   refundDue: boolean;
   animations: Set<Animation>;

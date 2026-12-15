@@ -63,8 +63,13 @@ export function GachaMachine() {
         <p className="status" id="statusText" role="status" aria-live="polite"> </p>
         <button className="coin-action" id="coinButton" type="button">
           <span className="small-coin" aria-hidden="true">S</span>
-          <span id="coinButtonLabel">コインを使う</span>
+          <span>1回まわす</span>
           <span className="button-cost">10 pt</span>
+        </button>
+        <button className="coin-action batch-action" id="batchButton" type="button" hidden>
+          <span className="small-coin" aria-hidden="true">10</span>
+          <span>10回まわす</span>
+          <span className="button-cost">100 pt</span>
         </button>
         <button className="cancel-action" id="cancelCoinButton" type="button" hidden>やめる</button>
       </div>

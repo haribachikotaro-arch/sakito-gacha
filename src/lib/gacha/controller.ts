@@ -3,10 +3,10 @@ import { createGachaAudio } from "./audio";
 import { capsulePalette, normalizeDrawResult } from "./catalog";
 import { createDrawGateway } from "./gateway";
 import { getGachaElements } from "./elements";
-import { preferences, readTickets } from "./preferences";
+import { isPrizeKind, preferences, readTickets } from "./preferences";
 import { createCapsuleAnimation } from "./capsule-animation";
 import { createCoinFlow } from "./coin-flow";
-import type { CapsuleColor, DrawResult, GachaState, Phase } from "./types";
+import { canCancelCoin, canStartRound, canTurn, COIN_COST, type CapsuleColor, type DrawResult, type GachaState, type Phase } from "./types";
 
 const FLOW_STEP: Record<Phase, number> = {
   idle: 0,
@@ -57,10 +57,10 @@ export function initializeGacha(): () => void {
   const unlimitedPoints = window.SAKITO_UNLIMITED_POINTS === true;
   const initialPoints = unlimitedPoints ? Number.POSITIVE_INFINITY : window.SAKITO_INITIAL_POINTS ?? 120;
   const state: GachaState = {
-    phase: "idle", points: initialPoints, tickets: readTickets(),
+    phase: "idle", drawCount: 1, points: initialPoints, tickets: readTickets(),
     sound: typeof savedSound === "boolean" ? savedSound : true,
     volume: typeof savedVolume === "number" ? savedVolume : 40,
-    progress: 0, coinPointer: null, run: 0, result: null, skip: false,
+    progress: 0, coinPointer: null, run: 0, skip: false,
     refundDue: false, animations: new Set(), request: null,
     autoTurning: false
   };
@@ -73,7 +73,7 @@ export function initializeGacha(): () => void {
   preferences.remove("points");
   preferences.remove("motion");
   const pile = new CapsulePile(ui.capsuleCanvas);
-  let refillColor: CapsuleColor = "black";
+  let refillColor: CapsuleColor | undefined = "black";
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   function toast(text: string) {
     clearTimeout(toastTimer);
@@ -111,10 +111,11 @@ export function initializeGacha(): () => void {
     document.body.dataset.phase = value;
     updateFlow(value);
     ui.handle.disabled = true;
-    const canStartRound = value === "idle" || value === "error";
-    ui.coinButton.disabled = !canStartRound;
-    ui.coinButton.hidden = !canStartRound;
-    ui.cancelCoinButton.hidden = !["charging", "coin"].includes(value);
+    const canStart = canStartRound(value);
+    ui.coinButton.disabled = !canStart;
+    ui.coinButton.hidden = !canStart;
+    ui.batchButton.hidden = !canStart || state.points < COIN_COST * 10;
+    ui.cancelCoinButton.hidden = !canCancelCoin(value);
     const canSkip = !state.skip && ["charging", "coin", "throwing", "ready", "turning", "drawing", "ejecting", "reveal"].includes(value);
     ui.skipButton.hidden = !canSkip;
     ui.skipButton.disabled = !canSkip;
@@ -222,7 +223,7 @@ export function initializeGacha(): () => void {
     const before = state.progress;
     state.progress = Math.max(0, Math.min(TURN_DEGREES, Math.round(progress * 1000) / 1000));
     ui.handle.style.setProperty("--rotation", state.progress + 90 + "deg");
-    if (["ready", "turning"].includes(state.phase) && Math.abs(state.progress - before) > .001) {
+    if (canTurn(state.phase) && Math.abs(state.progress - before) > .001) {
       pile.turnBy(state.progress - before);
     }
     ui.handle.setAttribute("aria-label", "コイン投入後にレバーが自動で1回転します");
@@ -246,7 +247,7 @@ export function initializeGacha(): () => void {
     ui.machine.classList.add("cranking");
   }
   async function autoTurn() {
-    if (!["ready", "turning"].includes(state.phase) || state.autoTurning) return;
+    if (!canTurn(state.phase) || state.autoTurning) return;
     state.autoTurning = true;
     phase("turning");
     const run = state.run;
@@ -328,22 +329,23 @@ export function initializeGacha(): () => void {
     vibrate,
     onInserted: async run => {
       state.refundDue = true;
-      points(-10);
+      const cost = COIN_COST * state.drawCount;
+      points(-cost);
       ui.machine.classList.remove("latched");
       phase("ready");
       setTurn(0);
-      ui.liveRegion.textContent = "コインが入りました。レバーが3段階で1回転します。10ポイントを使いました。";
+      ui.liveRegion.textContent = `コインが入りました。${cost}ポイントを使いました。`;
       await wait(460, run);
       await autoTurn();
     },
   });
-  async function requestResult(run: number, capsuleColor: CapsuleColor): Promise<DrawResult> {
+  async function requestResult(run: number, colors: CapsuleColor[]) {
     if (drawGateway.remote) {
       const controller = new AbortController();
       state.request = controller;
       const timeout = setTimeout(() => controller.abort(), 9000);
       try {
-        const result = await drawGateway.draw(capsuleColor, controller.signal);
+        const result = await drawGateway.draw(colors, state.drawCount, controller.signal);
         check(run);
         return result;
       } finally {
@@ -354,18 +356,18 @@ export function initializeGacha(): () => void {
     await wait(220, run);
     const type = ui.demoMode.value;
     if (type === "error") throw new Error("Simulated connection error");
-    if (type !== "random") return normalizeDrawResult({ type });
-    return drawGateway.draw(capsuleColor);
+    if (type !== "random") return { results: colors.map(() => normalizeDrawResult({ type })), points: undefined };
+    return drawGateway.draw(colors, state.drawCount);
   }
   function finishTurn() {
-    if (!["ready", "turning"].includes(state.phase)) return;
+    if (!canTurn(state.phase)) return;
     document.body.classList.remove("dragging");
     setTurn(TURN_DEGREES);
     draw().catch(error => {
       if (!(error instanceof DOMException && error.name === "AbortError")) console.error(error);
     });
   }
-  const { ejectAndReveal, hideReveal } = createCapsuleAnimation({
+  const { ejectAndReveal, ejectBatch, hideReveal } = createCapsuleAnimation({
     ui,
     state,
     animate,
@@ -381,58 +383,71 @@ export function initializeGacha(): () => void {
   });
   async function draw() {
     const run = ++state.run;
+    const count = state.drawCount;
+    let committed: DrawResult[] | undefined;
     phase("drawing");
     pile.stopMix();
     try {
       const isRandomDemo = !window.SAKITO_DRAW_ENDPOINT && ui.demoMode.value === "random";
-      const capsuleColor = isRandomDemo ? pile.randomColor() : "gray";
-      const result = await requestResult(run, capsuleColor);
-      state.result = result;
-      prepareResult(result);
-      pile.stopMix();
+      const colors = Array.from({ length: count }, () => isRandomDemo ? pile.randomColor() : "gray" as const);
+      const { results, points: remaining } = await requestResult(run, colors);
+      committed = results;
+      saveResults(results, remaining);
       ui.machine.classList.remove("cranking");
-      // The selected ball passes behind the cabinet. It is never drawn above the body.
-      const ejectedColor = isRandomDemo ? capsuleColor : result.color;
-      pile.selectNext(ejectedColor);
-      const capsulePaint = pile.selectedPaint() || capsulePalette[ejectedColor];
-      refillColor = pile.take(ejectedColor);
-      if (!state.skip) await ejectAndReveal(result, capsulePaint, run);
+      const paints = results.map((result, index) => {
+        const color = isRandomDemo ? colors[index] : result.color;
+        const selected = pile.selectNext(color);
+        const paint = selected === color ? pile.selectedPaint() : null;
+        const removed = pile.take(selected);
+        refillColor = count === 1 ? removed : undefined;
+        return paint ?? capsulePalette[color];
+      });
+      if (count === 1) {
+        prepareResult(results[0]);
+        if (!state.skip) await ejectAndReveal(results[0], paints[0], run);
+      } else if (!state.skip && !reduceMotion) {
+        await ejectBatch(results, paints, run);
+      }
       check(run);
-      showResult(result);
+      showResult(results);
     } catch (error) {
       if (run !== state.run) return;
       pile.stopMix();
       pile.clearSelection();
       ui.machine.classList.remove("cranking");
       hideReveal();
+      if (committed) {
+        showResult(committed);
+        return;
+      }
+      const cost = COIN_COST * count;
       if (state.refundDue) {
         state.refundDue = false;
-        points(10);
+        points(cost);
       }
       phase("error");
       say("つながりませんでした。もう一度");
-      toast("10 ptを戻しました");
+      toast(`${cost} ptを戻しました`);
     }
   }
-  function saveResult(result: DrawResult) {
-    if (!state.refundDue) return;
+  function saveResults(results: DrawResult[], remaining?: number) {
     state.refundDue = false;
-    if (result.type === "none") {
-      points(1);
-      return;
+    points(typeof remaining === "number" && !unlimitedPoints
+      ? remaining - state.points
+      : results.filter(result => result.type === "none").length);
+    const obtained = new Date().toISOString();
+    for (const result of results) {
+      if (isPrizeKind(result.type)) {
+        state.tickets.unshift({ ...result, type: result.type, obtained });
+      }
     }
-    const type = result.type;
-    if (type !== "gold" && type !== "normal") return;
-
-    state.tickets.unshift({ ...result, type, obtained: new Date().toISOString() });
     state.tickets = state.tickets.slice(0, 100);
     saveTickets();
     ui.collectionCount.textContent = String(state.tickets.length);
   }
   function prepareResult(result: DrawResult) {
     const isPointReward = result.type === "none";
-    const isNoReward = result.type === "miss";
-    const isPrize = !isPointReward && !isNoReward;
+    const isPrize = isPrizeKind(result.type);
     if (isPrize) {
       const qualifier = result.title.match(/(?:（[^）]+）|\([^)]+\))$/)?.[0];
       if (qualifier && result.title !== qualifier) {
@@ -449,24 +464,50 @@ export function initializeGacha(): () => void {
     }
     ui.resultKind.textContent = result.type === "gold"
       ? "大当たり"
-      : isPointReward || isNoReward ? "はずれ" : "引換券を獲得";
+      : isPrize ? "引換券を獲得" : "はずれ";
     ui.resultStore.textContent = isPrize && result.store ? "利用場所： " + result.store : result.store;
     ui.resultExpiry.textContent = isPrize ? "チケット一覧に保存 · 有効期限 " + result.expiry : "";
     ui.resultTicket.dataset.outcome = result.type;
     ui.resultCollectionButton.hidden = !isPrize;
   }
-  function showResult(result: DrawResult) {
+  function showResult(results: DrawResult[]) {
     if (state.phase === "result") return;
-    saveResult(result);
+    const batch = results.length > 1;
+    ui.resultTicket.hidden = batch;
+    ui.batchResult.hidden = !batch;
+    ui.resultDialog.classList.toggle("batch-dialog", batch);
+    ui.resultDialog.setAttribute("aria-labelledby", batch ? "batchResultTitle" : "resultTitle");
+    if (batch) {
+      ui.batchTickets.replaceChildren(...results.map(result => {
+        const ticket = document.createElement("li");
+        ticket.className = "result-ticket";
+        ticket.dataset.outcome = result.type;
+        const title = document.createElement("strong");
+        const detail = document.createElement("small");
+        const prize = isPrizeKind(result.type);
+        title.textContent = result.title;
+        detail.textContent = prize ? `${result.store} · ${result.expiry}まで` : result.store;
+        ticket.append(title, detail);
+        return ticket;
+      }));
+      ui.resultCollectionButton.hidden = !results.some(result => isPrizeKind(result.type));
+    }
+    const count = repeatCount();
+    const cost = document.createElement("span");
+    cost.textContent = `${COIN_COST * count} pt`;
+    ui.againButton.replaceChildren(count === 10 ? "もう一度10連" : batch ? "通常ガチャを回す" : "もう一回", cost);
+    ui.againButton.disabled = state.points < COIN_COST * count;
     hideReveal();
     phase("result");
     ui.resultDialog.showModal();
     requestAnimationFrame(() => ui.closeResultButton.focus({ preventScroll: true }));
   }
+  function repeatCount() {
+    return state.drawCount === 10 && state.points >= COIN_COST * 10 ? 10 : 1;
+  }
   function finishResult() {
     if (state.phase !== "result") return;
     ui.resultDialog.close();
-    state.result = null;
     state.skip = false;
     phase("idle");
     setTurn(0);
@@ -480,8 +521,9 @@ export function initializeGacha(): () => void {
     finishResult();
   });
   on(ui.againButton, "click", () => {
+    const count = repeatCount();
     finishResult();
-    coin.spawn().catch(() => {});
+    coin.spawn(count).catch(() => {});
   });
   function openCollection() {
     ui.collectionList.replaceChildren();
@@ -529,7 +571,7 @@ export function initializeGacha(): () => void {
   }
   on(ui.skipButton, "click", skipAnimation);
   on(document, "click", () => {
-    if (state.phase === "reveal" && ui.heroCapsule.matches('.split:is([data-outcome="gold"], [data-outcome="normal"])')) {
+    if (state.drawCount === 1 && state.phase === "reveal" && ui.heroCapsule.matches('.split:is([data-outcome="gold"], [data-outcome="normal"])')) {
       skipAnimation();
     }
   });
@@ -546,7 +588,7 @@ export function initializeGacha(): () => void {
   });
   on(document, "keydown", e => {
     if (e.key !== "Escape") return;
-    if (["charging", "coin"].includes(state.phase)) {
+    if (canCancelCoin(state.phase)) {
       coin.cancel();
       return;
     }
@@ -602,7 +644,7 @@ export function initializeGacha(): () => void {
   });
   on(window, "resize", () => {
     coin.resize();
-    if (state.phase === "reveal") {
+    if (state.phase === "reveal" && state.drawCount === 1) {
       const center = revealCenter();
       const size = Math.min(190, innerWidth * .4) + "px";
       // Resizing must preserve the shell rotation used to orient the ticket.

@@ -1,7 +1,7 @@
 import type { createGachaAudio } from "./audio";
 import { createCoinDropAnimation } from "./charge-motion";
 import { getGachaElements } from "./elements";
-import type { GachaState, Phase } from "./types";
+import { canCancelCoin, canStartRound, COIN_COST, type DrawCount, type GachaState, type Phase } from "./types";
 
 type GachaElements = ReturnType<typeof getGachaElements>;
 type FrameSource = Keyframe[] | (() => Keyframe[]);
@@ -151,19 +151,21 @@ export function createCoinFlow({
     window.dispatchEvent(new Event("sakito:coin-clear"));
   }
 
-  async function spawn() {
-    if (!["idle", "error"].includes(state.phase)) return;
+  async function spawn(count: DrawCount = 1) {
+    if (!canStartRound(state.phase)) return;
     if (!document.querySelector('.coin-flight-webgl[data-webgl-ready="true"]')) {
       toast("3D描画を利用できません。ページを再読み込みしてください。");
       return;
     }
-    if (state.points < 10) {
-      say("あと " + (10 - state.points) + " pt");
+    const cost = COIN_COST * count;
+    if (state.points < cost) {
+      say("あと " + (cost - state.points) + " pt");
       toast("ポイントが足りません");
       return;
     }
 
     audio.unlock();
+    state.drawCount = count;
     const run = ++state.run;
     ui.settingsPanel.hidden = true;
     ui.settingsButton.setAttribute("aria-expanded", "false");
@@ -184,7 +186,7 @@ export function createCoinFlow({
     const duration = 680;
     const launch = { started: performance.now(), duration: motionTime(duration) };
     window.dispatchEvent(new CustomEvent("sakito:coin-appearance", {
-      detail: { element: ui.coinToken, charged: false, launch: reduceMotion() ? undefined : launch },
+      detail: { element: ui.coinToken, charged: false, count, launch: reduceMotion() ? undefined : launch },
     }));
     if (!reduceMotion()) {
       audio.play("toss");
@@ -198,7 +200,7 @@ export function createCoinFlow({
     ui.coinToken.classList.add("is-charged");
     audio.play("metal");
     window.dispatchEvent(new CustomEvent("sakito:coin-appearance", {
-      detail: { element: ui.coinToken, charged: true },
+      detail: { element: ui.coinToken, charged: true, count },
     }));
     if (!reduceMotion()) {
       const drop = createCoinDropAnimation(chargePoint().y, dock().y);
@@ -223,7 +225,7 @@ export function createCoinFlow({
   }
 
   function cancel() {
-    if (!["charging", "coin"].includes(state.phase)) return;
+    if (!canCancelCoin(state.phase)) return;
     ++state.run;
     state.animations.forEach(animation => animation.cancel());
     state.animations.clear();
@@ -236,7 +238,7 @@ export function createCoinFlow({
   async function skip() {
     if (state.phase === "throwing") {
       finishFlight?.();
-    } else if (state.phase === "charging" || state.phase === "coin") {
+    } else if (canCancelCoin(state.phase)) {
       const run = ++state.run;
       hide();
       await onInserted(run);
@@ -285,7 +287,7 @@ export function createCoinFlow({
         window.addEventListener("sakito:coin-flight-complete", complete, { once: true });
         lifetime.signal.addEventListener("abort", cancelFlight, { once: true });
         window.dispatchEvent(new CustomEvent("sakito:coin-flight", {
-          detail: { start, target, strength, crest: roof.getBoundingClientRect() },
+          detail: { start, target, strength, crest: roof.getBoundingClientRect(), count: state.drawCount },
         }));
       });
       check(run);
@@ -399,6 +401,7 @@ export function createCoinFlow({
   });
   on(ui.cancelCoinButton, "click", cancel);
   on(ui.coinButton, "click", () => spawn().catch(() => {}));
+  on(ui.batchButton, "click", () => spawn(10).catch(() => {}));
 
   function resize() {
     if (state.phase === "charging") {

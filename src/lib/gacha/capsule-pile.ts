@@ -1,3 +1,4 @@
+import { capsuleSkin } from "./capsule-skin";
 import type { CapsuleColor } from "./types";
 
 const WIDTH = 240;
@@ -25,19 +26,6 @@ const COLORS: Array<{ name: CapsuleColor; value: string }> = [
   { name: "black", value: "#343837" },
   { name: "black", value: "#2b302e" },
 ];
-
-function rgb(hex: string) {
-  const value = Number.parseInt(hex.slice(1), 16);
-  return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
-}
-
-function tint(hex: string, amount: number) {
-  return "rgb(" + rgb(hex).map((value) => Math.round(value + (255 - value) * amount)).join(",") + ")";
-}
-
-function shade(hex: string, amount: number) {
-  return "rgb(" + rgb(hex).map((value) => Math.round(value * (1 - amount))).join(",") + ")";
-}
 
 export interface CapsuleBall {
   x: number;
@@ -517,72 +505,19 @@ export class CapsulePile {
     ctx.save();
     ctx.translate(ball.x, ball.y);
     ctx.rotate(ball.angle);
-    ctx.shadowColor = "rgba(32, 54, 43, .22)";
+    ctx.shadowColor = "rgba(0,0,0,.28)";
     ctx.shadowBlur = 5;
     ctx.shadowOffsetY = 3;
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
-    ctx.fillStyle = tint(ball.color, .58);
-    ctx.fill();
+    ctx.drawImage(capsuleSkin(ball.color), -r, -r, r * 2, r * 2);
     ctx.shadowColor = "transparent";
+    ctx.beginPath();
+    ctx.arc(0, 0, r * .985, 0, Math.PI * 2);
     ctx.clip();
-
-    const glass = ctx.createLinearGradient(-r, -r, r, r);
-    glass.addColorStop(0, "rgba(255,255,255,.86)");
-    glass.addColorStop(.42, tint(ball.color, .72));
-    glass.addColorStop(1, tint(ball.color, .18));
-    ctx.fillStyle = glass;
-    ctx.fillRect(-r, -r, r * 2, r * 2);
-
-    // The rolled ticket is visible through the clear upper shell.
-    ctx.save();
-    ctx.translate(0, -r * .17);
-    ctx.rotate(-.22);
-    ctx.fillStyle = "rgba(252,247,226,.65)";
-    ctx.fillRect(-r * .31, -r * .29, r * .62, r * .54);
-    ctx.strokeStyle = "rgba(71,94,76,.24)";
-    ctx.lineWidth = .8;
-    ctx.beginPath();
-    ctx.moveTo(-r * .18, -r * .12);
-    ctx.lineTo(r * .18, -r * .12);
-    ctx.moveTo(-r * .18, 0);
-    ctx.lineTo(r * .1, 0);
-    ctx.stroke();
+    ctx.fillStyle = "#34302b9c";
+    ctx.fillRect(-r, -r * .018, r * 2, r * .036);
+    ctx.fillStyle = "#f5efe357";
+    ctx.fillRect(-r, r * .018, r * 2, r * .02);
     ctx.restore();
-
-    const base = ctx.createLinearGradient(-r, 0, r, r);
-    base.addColorStop(0, tint(ball.color, .22));
-    base.addColorStop(.58, ball.color);
-    base.addColorStop(1, "#3b5449");
-    ctx.fillStyle = base;
-    ctx.fillRect(-r, 0, r * 2, r);
-    ctx.strokeStyle = "rgba(26,55,42,.38)";
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, r, r * .1, 0, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.fillStyle = "rgba(255,255,255,.77)";
-    ctx.beginPath();
-    ctx.ellipse(-r * .35, -r * .46, r * .11, r * .17, .5, 0, Math.PI * 2);
-    ctx.fill();
-    const sheen = ctx.createRadialGradient(-r * .3, -r * .4, 0, 0, 0, r);
-    sheen.addColorStop(0, "rgba(255,255,255,.13)");
-    sheen.addColorStop(.75, "rgba(255,255,255,0)");
-    sheen.addColorStop(1, "rgba(18,48,33,.2)");
-    ctx.fillStyle = sheen;
-    ctx.fillRect(-r, -r, r * 2, r * 2);
-    ctx.restore();
-
-    ctx.save();
-    ctx.translate(ball.x, ball.y);
-    ctx.strokeStyle = "rgba(55,78,65,.31)";
-    ctx.lineWidth = .9;
-    ctx.beginPath();
-    ctx.arc(0, 0, r - .4, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-
   }
 
   destroy() {

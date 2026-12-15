@@ -3,17 +3,20 @@
 import { Canvas, useFrame } from "@react-three/fiber";
 import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
+import type { DrawCount } from "@/lib/gacha/types";
 
 type Flight = {
   start: DOMRect;
   target: DOMRect;
   crest: DOMRect;
   strength: number;
+  count: DrawCount;
 };
 
 type InteractiveCoin = {
   element: HTMLElement;
   charged: boolean;
+  count: DrawCount;
   launch?: { started: number; duration: number };
 };
 
@@ -30,34 +33,42 @@ const settings = {
   duration: 2140,
 };
 
-function CoinDecoration({ color }: { color: string }) {
+function CoinDecoration({ color, batch }: { color: string; batch: boolean }) {
   const stamp = useMemo(() => {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 512;
     const pen = canvas.getContext("2d")!;
     pen.textAlign = "center";
-    pen.fillStyle = "#71542e";
+    pen.fillStyle = batch ? "#fff0bf" : "#71542e";
     pen.strokeStyle = "#ffe2a0";
     pen.lineWidth = 4;
-    pen.font = "bold 275px Georgia, serif";
-    pen.strokeText("S", 256, 337);
-    pen.fillText("S", 256, 337);
+    pen.font = `bold ${batch ? 220 : 275}px Georgia, serif`;
+    const mark = batch ? "10" : "S";
+    const bounds = pen.measureText(mark);
+    const x = batch ? 256 + (bounds.actualBoundingBoxLeft - bounds.actualBoundingBoxRight) / 2 : 256;
+    const y = batch ? 256 + (bounds.actualBoundingBoxAscent - bounds.actualBoundingBoxDescent) / 2 : 337;
+    pen.strokeText(mark, x, y);
+    pen.fillText(mark, x, y);
     pen.font = "bold 36px Georgia, serif";
     pen.fillText("SAKITO", 256, 425);
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     return texture;
-  }, []);
+  }, [batch]);
   useEffect(() => () => stamp.dispose(), [stamp]);
   const teeth = Array.from({ length: 64 }, (_, index) => {
     const angle = (index / 64) * Math.PI * 2;
     return <mesh key={index} position={[Math.cos(angle) * 0.205, 0.031, Math.sin(angle) * 0.205]} rotation={[0, -angle, 0]}>
       <boxGeometry args={[0.009, 0.006, 0.024]} />
-      <meshStandardMaterial color={color} metalness={0.92} roughness={0.28} />
+      <meshStandardMaterial color={batch && index % 4 < 2 ? "#bd543e" : color} metalness={0.92} roughness={0.28} />
     </mesh>;
   });
   return <group>
     {teeth}
+    {batch && <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0.033, 0]}>
+      <torusGeometry args={[0.138, 0.004, 8, 80]} />
+      <meshStandardMaterial color="#ffe18d" emissive="#9b501d" emissiveIntensity={0.36} metalness={0.84} roughness={0.24} />
+    </mesh>}
     <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0.031, 0]}>
       <torusGeometry args={[0.157, 0.006, 8, 96]} />
       <meshStandardMaterial color={color} metalness={0.9} roughness={0.25} />
@@ -101,6 +112,8 @@ ${shader.fragmentShader}`.replace(
 }
 
 function Coin({ scene, onDone }: { scene: SceneState; onDone: () => void }) {
+  const batch = (scene.mode === "flight" ? scene.flight.count : scene.count) === 10;
+  const trim = batch ? "#ffe28b" : "#dcae4e";
   const ref = useRef<THREE.Mesh>(null);
   const occluder = useRef<THREE.Mesh>(null);
   const activeFlight = useRef<Flight | null>(null);
@@ -137,7 +150,7 @@ function Coin({ scene, onDone }: { scene: SceneState; onDone: () => void }) {
       ref.current.rotation.set(Math.PI / 2 + spin * 4 * Math.PI, spin * 2 * Math.PI, 0);
       ref.current.scale.setScalar(center.distanceTo(edge) / settings.radius);
       chargeHeight.set(center.y, settings.radius * ref.current.scale.x);
-      charge.value = scene.charged ? 1 : THREE.MathUtils.smoothstep(progress, .36, .98);
+      charge.value = batch || scene.charged ? 1 : THREE.MathUtils.smoothstep(progress, .36, .98);
       ref.current.traverse(object => {
         const material = (object as THREE.Mesh).material;
         if (!(material instanceof THREE.MeshStandardMaterial) || chargedMaterials.current.has(material)) return;
@@ -204,17 +217,17 @@ function Coin({ scene, onDone }: { scene: SceneState; onDone: () => void }) {
   return <><mesh ref={ref}>
     <cylinderGeometry args={[settings.radius, settings.radius, settings.thickness, 96, 4, false]} />
     <meshPhysicalMaterial
-      color="#dcae4e"
-      metalness={0.86}
+      color={batch ? "#a13728" : "#dcae4e"}
+      metalness={batch ? 0.55 : 0.86}
       roughness={0.28}
       clearcoat={0.72}
       clearcoatRoughness={0.16}
       emissive="#606060"
       emissiveIntensity={0.1}
     />
-    <CoinDecoration color="#dcae4e" />
+    <CoinDecoration color={trim} batch={batch} />
     <group rotation={[Math.PI, 0, 0]}>
-      <CoinDecoration color="#dcae4e" />
+      <CoinDecoration color={trim} batch={batch} />
     </group>
   </mesh>
   <mesh ref={occluder} visible={false} renderOrder={-10}>

@@ -152,45 +152,38 @@ export function createGachaAudio(settings: SoundSettings) {
   }
 
   function play(name: SoundName, durationMs?: number) {
-    if (name === "pull") noise(.075, 0, .11, "bandpass", 730);
-    if (name === "tension" || name === "latch" || name === "click") {
+    if (name === "pull") {
+      noise(.075, 0, .11, "bandpass", 730);
+    } else if (name === "tension" || name === "latch" || name === "click") {
       noise(.028, 0, .17, "bandpass", name === "latch" ? 2400 : 1450);
-    }
-    if (name === "toss") {
+    } else if (name === "toss") {
       noise(.20, 0, .34, "bandpass", 1050);
       noise(.095, .035, .24, "highpass", 2600);
       sweep(490, 1570, .13, 0, "sine", .22);
-    }
-    if (name === "coin" || name === "metal") {
+    } else if (name === "coin" || name === "metal") {
       noise(.035, 0, .31, "highpass", 2500);
       tone(1730, .17, 0, "sine", .25);
       tone(2911, .085, 0, "sine", .14);
       tone(4120, .07, 0, "sine", .08);
       tone(2217, .15, .045, "sine", .16);
-    }
-    if (name === "crank") {
+    } else if (name === "crank") {
       noise(.055, 0, .21, "bandpass", 1500);
       sweep(320, 160, .075, 0, "triangle", .16);
-    }
-    if (name === "detent") {
+    } else if (name === "detent") {
       noise(.11, 0, .46, "bandpass", 930);
       sweep(210, 95, .16, 0, "triangle", .33);
       noise(.07, .055, .3, "lowpass", 520);
-    }
-    if (name === "impact") {
+    } else if (name === "impact") {
       noise(.11, 0, .44, "lowpass", 580);
       noise(.035, 0, .20, "bandpass", 2100);
-    }
-    if (name === "eject") {
+    } else if (name === "eject") {
       noise(.085, 0, .43, "bandpass", 880);
       sweep(260, 460, .095, .015, "triangle", .20);
       noise(.045, .063, .24, "bandpass", 1850);
-    }
-    if (name === "tray") {
+    } else if (name === "tray") {
       noise(.048, 0, .32, "bandpass", 1280);
       tone(375, .07, 0, "sine", .21);
-    }
-    if (name === "shakeLight" || name === "shake") {
+    } else if (name === "shakeLight" || name === "shake") {
       const strong = name === "shake";
       const duration = (durationMs ?? (strong ? 960 : 210)) / 1000;
       const count = Math.max(2, Math.round(duration * 26));
@@ -200,21 +193,19 @@ export function createGachaAudio(settings: SoundSettings) {
         noise(Math.min(.024, duration - offset), offset, (strong ? .19 + progress * .15 : .12) + Math.random() * .12,
           "bandpass", 800 + progress * 700 + Math.random() * 900);
       }
-    }
-    if (name === "open") {
+    } else if (name === "open") {
       noise(.045, 0, .53, "highpass", 2900);
       noise(.11, .018, .36, "bandpass", 680);
       tone(135, .14, 0, "sine", .36);
       tone(1568, .18, .04, "sine", .22);
       tone(2349, .18, .075, "sine", .16);
-    }
-    if (name === "paper") noise(.05, 0, .27, "highpass", 2500);
-    if (name === "point") {
+    } else if (name === "paper") {
+      noise(.05, 0, .27, "highpass", 2500);
+    } else if (name === "point") {
       noise(.04, 0, .35, "highpass", 2900);
       tone(880, .13);
       tone(1175, .14, .08);
-    }
-    if (name === "rare" || name === "win") {
+    } else if (name === "rare" || name === "win") {
       noise(.04, 0, .38, "highpass", 2900);
       const notes = name === "rare" ? [1047, 1319, 1568, 2093] : [1047, 1319, 1568];
       for (const [index, note] of notes.entries()) {
@@ -224,13 +215,11 @@ export function createGachaAudio(settings: SoundSettings) {
         tone(note * 2, .14, offset, "sine", .14);
       }
       tone(523, .32, (notes.length - 1) * .075, "sine", .22);
-    }
-    if (name === "miss") {
+    } else if (name === "miss") {
       noise(.045, 0, .24, "bandpass", 1300);
       tone(659, .13, .02, "triangle", .25);
       tone(880, .15, .075, "sine", .20);
-    }
-    if (name === "result") noise(.046, 0, .25, "bandpass", 1580);
+    } else if (name === "result") noise(.046, 0, .25, "bandpass", 1580);
   }
 
   function dispose() {

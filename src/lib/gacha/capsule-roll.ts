@@ -1,5 +1,76 @@
 import Matter from "matter-js";
 
+interface SpillOptions {
+  count: number;
+  mouth: { x: number; y: number };
+  floor: number;
+  radius: number;
+  width: number;
+  isActive: () => boolean;
+  onFrame: (index: number, body: Matter.Body) => void;
+  onImpact: () => void;
+}
+
+export function spillCapsules({ count, mouth, floor, radius, width, isActive, onFrame, onImpact }: SpillOptions) {
+  const engine = Matter.Engine.create({ enableSleeping: true });
+  engine.gravity.y = 1.15;
+  const surface = { isStatic: true, friction: .62, restitution: .72 };
+  Matter.Composite.add(engine.world, [
+    Matter.Bodies.rectangle(width / 2, floor + 18, width + 76, 36, surface),
+    Matter.Bodies.rectangle(-16, floor / 2, 32, floor + 100, surface),
+    Matter.Bodies.rectangle(width + 16, floor / 2, 32, floor + 100, surface),
+  ]);
+  const balls: Matter.Body[] = [];
+  const step = 1000 / 60;
+  let elapsed = 0;
+  let impactAt = -Infinity;
+  Matter.Events.on(engine, "collisionStart", ({ pairs }) => {
+    if (elapsed - impactAt < 78) return;
+    if (pairs.some(({ bodyA, bodyB }) => Math.max(bodyA.speed, bodyB.speed) > 2)) {
+      impactAt = elapsed;
+      onImpact();
+    }
+  });
+
+  return new Promise<void>(resolve => {
+    let previous = performance.now();
+    let accumulator = 0;
+    function frame(now: number) {
+      if (!isActive() || elapsed >= 2100 || (elapsed > 950 && balls.length === count && balls.every(ball => ball.isSleeping))) {
+        Matter.Events.off(engine, "collisionStart");
+        Matter.Composite.clear(engine.world, false);
+        Matter.Engine.clear(engine);
+        resolve();
+        return;
+      }
+      accumulator += Math.min(now - previous, 50);
+      previous = now;
+      while (accumulator >= step) {
+        const index = balls.length;
+        const delay = Math.floor(index / 3) * 132 + index % 3 * 34;
+        if (index < count && elapsed >= delay) {
+          const lane = index % 3 - 1;
+          const ball = Matter.Bodies.circle(mouth.x + lane * radius * .42, mouth.y, radius, {
+            restitution: .72,
+            friction: .36,
+            frictionAir: .022,
+          });
+          Matter.Body.setVelocity(ball, { x: lane * (1.05 + index * .035), y: 2.6 + index % 3 * .42 });
+          Matter.Body.setAngularVelocity(ball, lane * .1);
+          balls.push(ball);
+          Matter.Composite.add(engine.world, ball);
+        }
+        Matter.Engine.update(engine, step);
+        elapsed += step;
+        accumulator -= step;
+      }
+      balls.forEach((body, index) => onFrame(index, body));
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  });
+}
+
 interface RollRect {
   left: number;
   right: number;

@@ -1,9 +1,12 @@
-import { rollCapsule } from "./capsule-roll";
+import { rollCapsule, spillCapsules } from "./capsule-roll";
+import { setCapsulePaint } from "./capsule-skin";
+import { isPrizeKind } from "./preferences";
 import { getGachaElements } from "./elements";
 import type { SoundName } from "./audio";
 import type { DrawResult, GachaState, Phase } from "./types";
 
 type GachaElements = ReturnType<typeof getGachaElements>;
+const outletLight = (progress: number) => `brightness(${.61 + .39 * progress})`;
 type Keyframes = Keyframe[] | (() => Keyframe[]);
 type Animate = (
   element: HTMLElement | SVGElement,
@@ -98,7 +101,16 @@ export function createCapsuleAnimation({
     state.animations.forEach(animation => animation.cancel());
     state.animations.clear();
     ui.revealLayer.hidden = true;
-    ui.revealLayer.classList.remove("focused", "opening-flash");
+    ui.batchReveal.hidden = true;
+    ui.batchReveal.classList.remove("lined-up");
+    ui.batchReveal.replaceChildren();
+    ui.batchArchive.hidden = true;
+    ui.batchArchive.classList.remove("complete");
+    ui.batchArchive.replaceChildren();
+    ui.heroCapsule.hidden = false;
+    ui.heroCapsule.classList.remove("quick-reveal");
+    ui.revealedTicket.style.visibility = "";
+    ui.revealLayer.classList.remove("focused", "opening-flash", "batch-ejecting", "batch-opening", "batch-flash");
     ui.revealLayer.style.clipPath = "";
     ui.heroCapsule.style.clipPath = "";
     ui.heroCapsule.style.filter = "";
@@ -167,7 +179,7 @@ export function createCapsuleAnimation({
       ballistic?: boolean;
       fromScale?: number;
       mask?: boolean;
-      dark?: boolean;
+      emerge?: boolean;
       easing?: string;
     }
 
@@ -223,7 +235,7 @@ export function createCapsuleAnimation({
           const x = from.x + (to.x - from.x) * progress;
           const y = from.y + (to.y - from.y) * progress - curve * progress * (1 - progress);
           const scale = (options.fromScale ?? 1) + (1 - (options.fromScale ?? 1)) * progress;
-          const filter = options.dark ? `brightness(${.5 + .5 * progress})` : "brightness(1)";
+          const filter = options.emerge ? outletLight(progress) : ui.heroCapsule.style.filter;
           return pose(
             x,
             Math.min(y, innerHeight - g.size / 2 - 18),
@@ -240,9 +252,9 @@ export function createCapsuleAnimation({
 
     let g = geometry();
     let p = point(g);
-    ui.heroCapsule.style.setProperty("--capsule", capsulePaint);
+    setCapsulePaint(ui.heroCapsule, capsulePaint);
     ui.heroCapsule.classList.remove("split", "primed");
-    Object.assign(ui.heroCapsule.style, { opacity: "1", filter: "brightness(.5)", clipPath: "none" });
+    Object.assign(ui.heroCapsule.style, { opacity: "1", filter: outletLight(0), clipPath: "none" });
     ui.revealLayer.classList.remove("focused");
     ui.revealLayer.hidden = false;
     ui.revealLayer.setAttribute("aria-hidden", "false");
@@ -256,7 +268,6 @@ export function createCapsuleAnimation({
     await moveTo(g => ({ x: g.hole.left + g.hole.width * .38, y: g.hole.bottom - g.r - 2 }), {
       duration: 110,
       fromScale: .72,
-      dark: true,
       mask: true,
       easing: "ease-out",
     });
@@ -271,7 +282,7 @@ export function createCapsuleAnimation({
         g.tray.right - g.r,
       ),
       y: g.trayFloor - g.r,
-    }), { duration: 190, ballistic: true, rise: g => Math.min(8, g.size * .2) });
+    }), { duration: 190, ballistic: true, emerge: true, rise: g => Math.min(8, g.size * .2) });
     if (state.skip) return;
     sound("tray");
     vibrate(7);
@@ -333,11 +344,18 @@ export function createCapsuleAnimation({
     }, 500, run);
     if (state.skip) return;
 
+    await openCapsule(result, openingRotation, run);
+  }
+
+  async function openCapsule(result: DrawResult, openingRotation: number, run: number, quick = false) {
     const gold = result.type === "gold";
-    const prize = gold || result.type === "normal";
+    const prize = isPrizeKind(result.type);
     ui.heroCapsule.dataset.outcome = result.type;
     const reduced = reduceMotion();
-    if (!reduced) {
+    if (quick && !reduced) {
+      sound("shakeLight", 180);
+      await tremble(5, 180, run, openingRotation);
+    } else if (!reduced) {
       vibrate(gold ? [22, 35, 22] : 22);
       await anticipateOpening(run, openingRotation);
       if (state.skip) return;
@@ -347,23 +365,154 @@ export function createCapsuleAnimation({
 
     if (!reduced) {
       ui.heroCapsule.classList.add("cracked");
-      await wait(140, run);
+      await wait(quick ? 190 : 140, run);
       if (state.skip) return;
-      ui.revealLayer.classList.add("opening-flash");
+      if (!quick) ui.revealLayer.classList.add("opening-flash");
     }
-    sound(gold ? "rare" : prize ? "win" : result.type === "none" ? "point" : "miss");
+    const prizeCue = quick ? "open" : "win";
+    sound(gold ? "rare" : prize ? prizeCue : result.type === "none" ? "point" : "miss");
     vibrate(gold ? 32 : 16);
-    if (!reduced) await wait(760, run);
+    if (!reduced && !quick) await wait(760, run);
     if (state.skip) return;
-    if (prize) {
+    if (prize || quick) {
       ui.revealedTicket.dataset.outcome = result.type;
       ui.revealedTicket.style.setProperty("--ticket-angle", `${reduced ? 0 : -openingRotation}deg`);
-      ui.revealName.replaceChildren(...Array.from(ui.resultTitle.childNodes, node => node.cloneNode(true)));
-      ui.revealStore.textContent = ui.resultStore.textContent;
+      if (quick) {
+        ui.revealName.textContent = result.title;
+        ui.revealStore.textContent = prize ? `利用場所： ${result.store}` : result.store;
+      } else {
+        ui.revealName.replaceChildren(...Array.from(ui.resultTitle.childNodes, node => node.cloneNode(true)));
+        ui.revealStore.textContent = ui.resultStore.textContent;
+      }
     }
+    if (quick && !reduced) ui.revealLayer.classList.add("batch-flash");
     ui.heroCapsule.classList.add("split");
-    if (!reduced) await wait(prize ? 2200 : 360, run);
+    if (!reduced) await wait(quick ? 285 : prize ? 2200 : 420, run);
+    ui.revealLayer.classList.remove("batch-flash");
   }
 
-  return { ejectAndReveal, hideReveal };
+  async function ejectBatch(results: DrawResult[], paints: string[], run: number) {
+    phase("ejecting");
+    ui.scene.inert = true;
+    document.body.style.overflow = "hidden";
+    ui.heroCapsule.hidden = true;
+    ui.revealLayer.hidden = false;
+    const outlet = ui.outlet.getBoundingClientRect();
+    ui.revealLayer.style.setProperty("--outlet-x", `${outlet.left + outlet.width / 2}px`);
+    ui.revealLayer.style.setProperty("--outlet-y", `${outlet.bottom}px`);
+    ui.revealLayer.classList.add("batch-ejecting");
+    ui.batchReveal.hidden = false;
+    const capsules = paints.map(paint => {
+      const capsule = document.createElement("div");
+      capsule.className = "batch-capsule";
+      setCapsulePaint(capsule, paint);
+      const top = document.createElement("span");
+      top.className = "shell shell-top";
+      const bottom = document.createElement("span");
+      bottom.className = "shell shell-bottom";
+      capsule.append(top, bottom);
+      ui.batchReveal.append(capsule);
+      return capsule;
+    });
+    ui.outlet.classList.add("is-open");
+    await wait(115, run);
+    if (state.skip) return;
+    sound("eject");
+    const plinth = ui.machine.querySelector(".machine-plinth")?.getBoundingClientRect();
+    const radius = Math.max(10, Math.min(24, outlet.width * .19, innerWidth / 19));
+    const floor = Math.min(innerHeight - 24, Math.max(outlet.bottom + radius * 3, (plinth?.bottom ?? outlet.bottom) + 94));
+    const mouth = { x: outlet.left + outlet.width / 2, y: Math.min(outlet.bottom + radius * .25, floor - radius * 2.4) };
+    ui.batchReveal.style.setProperty("--spill-size", `${radius * 2}px`);
+    await spillCapsules({
+      count: capsules.length,
+      mouth,
+      floor,
+      radius,
+      width: innerWidth,
+      isActive: () => !state.skip && run === state.run && !isDisposed(),
+      onFrame: (index, body) => {
+        const capsule = capsules[index];
+        const exposed = Math.max(0, Math.min(1, (body.position.y - mouth.y + radius * .4) / radius));
+        capsule.style.transform = `translate3d(${body.position.x - radius}px,${body.position.y - radius}px,0) rotate(${body.angle}rad)`;
+        capsule.style.opacity = String(.48 + .52 * exposed);
+        capsule.style.clipPath = `inset(${(1 - exposed) * 60}% 0 0)`;
+      },
+      onImpact: () => sound("impact"),
+    });
+    check(run);
+    if (state.skip) return;
+    ui.outlet.classList.remove("is-open");
+    await wait(120, run);
+    if (state.skip) return;
+    phase("reveal");
+    ui.revealLayer.classList.remove("batch-ejecting");
+    ui.revealLayer.classList.add("batch-opening");
+    const resting = capsules.map(capsule => {
+      const rect = capsule.getBoundingClientRect();
+      const rotation = new DOMMatrixReadOnly(getComputedStyle(capsule).transform);
+      return {
+        x: rect.left + rect.width / 2,
+        y: rect.top + rect.height / 2,
+        size: capsule.offsetWidth,
+        angle: Math.atan2(rotation.b, rotation.a),
+      };
+    });
+    ui.batchReveal.classList.add("lined-up");
+    for (const capsule of capsules) {
+      capsule.style.transform = "";
+      capsule.style.clipPath = "";
+      capsule.style.opacity = "";
+    }
+    const slots = capsules.map(capsule => capsule.getBoundingClientRect());
+    await Promise.all(capsules.map((capsule, index) => {
+      const start = resting[index];
+      const slot = slots[index];
+      return animate(capsule, [
+        {
+          transform: `translate(${start.x - slot.left - slot.width / 2}px, ${start.y - slot.top - slot.height / 2}px) rotate(${start.angle}rad) scale(${start.size / slot.width})`,
+        },
+        { transform: "translate(0, 0) rotate(0rad) scale(1)" },
+      ], 420, run);
+    }));
+    await wait(360, run);
+    if (state.skip) return;
+
+    ui.batchArchive.hidden = false;
+    ui.heroCapsule.classList.add("quick-reveal");
+    for (const [index, capsule] of capsules.entries()) {
+      if (state.skip) return;
+      const start = capsule.getBoundingClientRect();
+      const center = revealCenter();
+      const size = Math.min(190, innerWidth * .4);
+      capsule.style.visibility = "hidden";
+      ui.heroCapsule.hidden = false;
+      ui.heroCapsule.classList.remove("cracked", "split");
+      setCapsulePaint(ui.heroCapsule, paints[index]);
+      ui.revealedTicket.style.visibility = "";
+      await animate(ui.heroCapsule, [
+        { left: `${start.left + start.width / 2}px`, top: `${start.top + start.height / 2}px`, width: `${start.width}px`, height: `${start.height}px`, transform: "translate(-50%, -50%) rotate(90deg)" },
+        { left: `${center.x}px`, top: `${center.y}px`, width: `${size}px`, height: `${size}px`, transform: "translate(-50%, -50%) rotate(90deg)" },
+      ], 230, run);
+      if (state.skip) return;
+      await openCapsule(results[index], 90, run, true);
+      if (state.skip) return;
+
+      const from = ui.revealedTicket.getBoundingClientRect();
+      const ticket = ui.revealedTicket.cloneNode(true) as HTMLElement;
+      ticket.removeAttribute("id");
+      ticket.querySelectorAll("[id]").forEach(element => element.removeAttribute("id"));
+      ui.batchArchive.append(ticket);
+      ui.revealedTicket.style.visibility = "hidden";
+      const to = ticket.getBoundingClientRect();
+      await animate(ticket, [
+        { transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})` },
+        { transform: "none" },
+      ], 255, run);
+      ui.heroCapsule.hidden = true;
+    }
+    ui.batchArchive.classList.add("complete");
+    await wait(650, run);
+  }
+
+  return { ejectAndReveal, ejectBatch, hideReveal };
 }

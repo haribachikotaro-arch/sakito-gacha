@@ -1,0 +1,333 @@
+[data-gacha-count] {
+  --ink: #23413a;
+  --cream: #fffdf6;
+  --line: #b9d6cb;
+  --paint-outline: #367871;
+  --paint-shadow: #408f85;
+  --sakito-navy: #2c3e50;
+  --sakito-hardware-edge: #3f5872;
+}
+
+[data-gacha-count] .scene {
+  background: radial-gradient(ellipse at 50% 48%, #e5f6ef 0, transparent 69%);
+}
+
+[data-gacha-count] :is(.case-roof, .case-collar, .cabinet, .cabinet-foot, .machine-plinth) {
+  border-color: var(--paint-outline);
+  border-radius: 6px;
+  box-shadow: inset 0 2px #ffffff55, inset 0 -3px #23665d44, 0 3px #32766c;
+}
+
+[data-gacha-count] :is(.case-roof, .cabinet-foot, .machine-plinth) {
+  background: linear-gradient(90deg, #398779, #63b3a1 5%, #52a594 65%, #489687 96%, #347b70);
+}
+
+[data-gacha-count] :is(.case-roof, .cabinet, .machine-plinth) {
+  transform-style: preserve-3d;
+  perspective: 480px;
+  perspective-origin: 50% -55px;
+}
+
+[data-gacha-count] .case-roof::before,
+[data-gacha-count] .cabinet-top,
+[data-gacha-count] .machine-plinth::before {
+  content: "";
+  position: absolute;
+  inset: auto 2px 100%;
+  height: 26px;
+  border-radius: 5px 5px 0 0;
+  background: linear-gradient(#69ab9b, #a1daca);
+  transform-origin: bottom;
+  transform: rotateX(90deg);
+  pointer-events: none;
+}
+
+[data-gacha-count] .case-roof::after {
+  display: none;
+}
+
+[data-gacha-count] .glass-case {
+  background: linear-gradient(90deg, #96c6bb, #e4f5ee 11%, #d6ebe4 65%, #b2d5cb 93%, #80b4a7);
+  border-color: #69a89b;
+  box-shadow: inset 4px 0 #fff7, 2px 2px var(--paint-shadow);
+}
+
+[data-gacha-count] .case-collar {
+  background: #82bba9;
+}
+
+[data-gacha-count] .cabinet {
+  background: linear-gradient(90deg, #559f90, #82c3b1 4%, #76b6a4 35%, #66ad9b 96%, #428879);
+  box-shadow: inset 0 5px 6px #24594c44, inset 2px 0 #c6eee3, inset -3px 0 #33796e;
+}
+
+[data-gacha-count] .cabinet::after {
+  content: none;
+}
+
+[data-gacha-count] .machine::before {
+  display: none;
+}
+
+[data-gacha-count] .machine-plinth::before {
+  height: 48px;
+}
+
+[data-gacha-count] .outlet-tray {
+  background: linear-gradient(#f2d090, #ae803f 24%, #354e66 26%, #172d46);
+  border-color: #172d46;
+  border-radius: 2px;
+  box-shadow: 0 3px 2px #19423955;
+  transform: translateZ(6px) rotateX(18deg);
+}
+
+[data-gacha-count] .outlet-frame {
+  border-radius: 5px 5px 0 0;
+}
+
+[data-gacha-count] .handle-mount {
+  transform: translateZ(5px);
+}
+
+[data-gacha-count] .screw {
+  background: linear-gradient(135deg, #b8d2d7 43%, #22374a 44% 56%, #7995a4 57%);
+  border-color: #344f61;
+}
+
+[data-gacha-count] .roof-name {
+  background: #f9e2ad;
+  border-color: #a78859;
+  box-shadow: 1px 2px #8e754d44;
+}
+
+[data-gacha-count] .handle-dial {
+  background: radial-gradient(circle at 35% 26%, #344e69, #172d46 67%, #101e32);
+  box-shadow: inset 0 1px 2px #829bb470, inset 0 -2px 4px #081422;
+}
+
+[data-gacha-count] .handle {
+  background: #162940;
+  border-color: #101c2c;
+  box-shadow: 0 1px 2px #091522, 0 0 0 1px #637e97;
+}
+
+[data-gacha-count] .handle-grip {
+  background: linear-gradient(#f6d797, #c4934e 70%, #9e7137);
+  border-color: #684928;
+}
+
+[data-gacha-count] .handle-pin {
+  background: radial-gradient(circle at 35% 30%, #f8dfa7, #ad7c41 75%);
+  border-color: #664826;
+}
+
+[data-gacha-count] :is(.handle-mount, .slot-hood, .outlet-frame) {
+  background: linear-gradient(145deg, var(--sakito-hardware-edge), #152940 65%);
+  border-color: #101e32;
+  box-shadow: 2px 2px 0 #131e3159, inset 0 1px #627b95;
+}
+
+[data-gacha-count] :is(.slot-slit, .outlet) {
+  background: #101e32;
+  border-color: #0b1625;
+}
+
+[data-gacha-count] .outlet-flap {
+  background: linear-gradient(#385470, #182d46 75%);
+  border-color: #101e32;
+}
+
+[data-gacha-count] #capsuleCanvas {
+  filter: none;
+}
+
+[data-gacha-count] .coin-shell:not(.coin-ghost) .coin-face {
+  background: linear-gradient(145deg, #f2d084, #c89a49);
+  box-shadow: inset 1px 2px #f6d894, inset -2px -3px #af8037;
+}
+
+[data-gacha-count] :is(.coin-front, .coin-back)::after {
+  opacity: .52;
+}
+
+[data-gacha-count] .flow-steps {
+  border-bottom: 1px solid #d7e0de;
+  margin-bottom: 10px;
+}
+
+[data-gacha-count] .flow-steps li {
+  display: block;
+  padding: 8px 0 9px;
+  color: #52616b;
+  text-align: center;
+  font-size: .75rem;
+}
+
+[data-gacha-count] .flow-steps li::before,
+[data-gacha-count] .flow-steps li:not(:last-child)::after {
+  content: none;
+}
+
+[data-gacha-count] .flow-steps li[data-state="current"] {
+  color: var(--sakito-navy);
+  box-shadow: 0 2px var(--sakito-navy);
+}
+
+[data-gacha-count] :is(.result-dialog:not(.ticket-only-dialog), .collection-dialog) {
+  padding-block-start: 42px;
+  border: 1px solid #b5ab96;
+  border-radius: 4px;
+  background: #fffdf7;
+  color: #37332b;
+  box-shadow: 0 8px 24px #2d211833;
+}
+
+[data-gacha-count] :is(.result-brand, .ticket-crest) {
+  display: none;
+}
+
+[data-gacha-count] :is(.revealed-ticket, .result-ticket) {
+  border-radius: 2px;
+  background: var(--ticket-paper);
+  box-shadow: none;
+}
+
+[data-gacha-count] :is(.revealed-ticket, .result-ticket)[data-outcome="miss"] {
+  --ticket-paper: #fffdf7;
+  --ticket-ink: #a44132;
+  --ticket-rule: #c49a8d;
+  border: 1px solid var(--ticket-rule);
+  border-radius: 2px;
+}
+
+[data-gacha-count] .result-ticket[data-outcome="miss"] h1 {
+  margin-bottom: .45rem;
+  font-family: inherit;
+  font-size: 1.125rem;
+}
+
+[data-gacha-count] .result-ticket[data-outcome="miss"] .ticket-store {
+  margin-block: 0;
+  color: #52616b;
+}
+
+[data-gacha-count] .result-dialog > p {
+  margin: 12px 0 0;
+  color: #52616b;
+  font-size: .8125rem;
+}
+
+[data-gacha-count] .ticket-kind {
+  display: block;
+  padding: 0;
+  border: 0;
+  font-weight: 500;
+}
+
+[data-gacha-count] .result-ticket[data-outcome="gold"] h1 {
+  padding-inline-end: 0;
+}
+
+[data-gacha-count] .result-actions {
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  column-gap: 18px;
+}
+
+[data-gacha-count] :is(.coin-action, .main-action) {
+  color: #fff;
+  background: var(--sakito-navy);
+  border: 1px solid var(--sakito-navy);
+  border-radius: 6px;
+  box-shadow: none;
+}
+
+[data-gacha-count] :is(.coin-action, .main-action):hover:not(:disabled) {
+  background: #3b5268;
+}
+
+[data-gacha-count] .main-action {
+  flex: 0 1 auto;
+  border-radius: 4px;
+}
+
+[data-gacha-count] .collection-action {
+  color: #166451;
+  flex: 0 1 auto;
+  padding-inline: 0;
+  border: 0;
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+
+[data-gacha-count] .collection-action:hover {
+  color: #23413a;
+  background: transparent;
+}
+
+#gacha-root[data-gacha-count] :is(a, button):focus-visible,
+#gacha-root[data-gacha-count] :is(#againButton, #batchButton) + a:focus-visible {
+  outline: none;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: .2em;
+}
+
+[data-gacha-count] .saved-ticket {
+  border-top: 1px solid #ded7c7;
+}
+
+.sakito-gacha-back {
+  margin-block: 12px 4px;
+  text-align: center;
+}
+
+.sakito-gacha-back a {
+  display: inline-block;
+  padding: 8px;
+  color: #166451;
+  font-size: .875rem;
+  text-underline-offset: .2em;
+}
+
+[data-gacha-count="1"] #batchButton,
+[data-gacha-count="10"] #coinButton {
+  display: none;
+}
+
+[data-gacha-count] .reveal-layer.batch-flash :is(.reveal-glow, .reveal-rays) {
+  animation-duration: 540ms;
+}
+
+[data-gacha-count] .reveal-layer.batch-flash .reveal-rays {
+  background: repeating-conic-gradient(from 8deg,
+    color-mix(in srgb, var(--opening-light, #ffe6af) 57%, transparent) 0deg 4deg,
+    transparent 4deg 21deg);
+}
+
+[data-gacha-count] .reveal-layer.batch-centered:not(.batch-flash) :is(.reveal-glow, .reveal-rays) {
+  opacity: .68;
+}
+
+[data-gacha-count] .hero-capsule.cracked .capsule-seam {
+  display: none;
+}
+
+[data-gacha-count] .capsule-seam.seam-sweeping {
+  inset: calc(50% - 1px) -35% auto;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, var(--opening-light, #ffe6af) 55%, #fff8e4 83%, transparent)
+    0 50% / 36% 100% no-repeat;
+  filter: drop-shadow(0 0 4px var(--opening-light, #ffe6af)) drop-shadow(0 0 12px var(--opening-light, #ffe6af));
+}
+
+[data-gacha-count] .gacha-confetti {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  z-index: 10;
+  pointer-events: none;
+}

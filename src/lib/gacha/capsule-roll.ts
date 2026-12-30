@@ -34,7 +34,7 @@ export function spillCapsules({ count, mouth, floor, radius, width, isActive, on
 
   return new Promise<void>(resolve => {
     let previous = performance.now();
-    let accumulator = 0;
+    let accumulator = step;
     function frame(now: number) {
       if (!isActive() || elapsed >= 2100 || (elapsed > 950 && balls.length === count && balls.every(ball => ball.isSleeping))) {
         Matter.Events.off(engine, "collisionStart");
@@ -67,7 +67,7 @@ export function spillCapsules({ count, mouth, floor, radius, width, isActive, on
       balls.forEach((body, index) => onFrame(index, body));
       requestAnimationFrame(frame);
     }
-    requestAnimationFrame(frame);
+    frame(previous);
   });
 }
 
@@ -138,19 +138,19 @@ export function rollCapsule({
   });
   Matter.Composite.add(engine.world, [trayBody, floorBody, ball]);
   Matter.Body.setVelocity(ball, {
-    x: direction * (direction === 0 ? Math.random() * 0.35 : 2.2 + Math.random() * 1.2),
-    y: -4.2 - Math.random() * 1.4,
+    x: direction * (.28 + Math.random() * .24),
+    y: -.8,
   });
-  Matter.Body.setAngularVelocity(
-    ball,
-    direction === 0 ? (Math.random() - 0.5) * 0.28 : direction * (0.24 + Math.random() * 0.16),
-  );
+  Matter.Body.setAngularVelocity(ball, ball.velocity.x / surface.r);
 
   const started = performance.now();
   let previous = started;
   let frame = 0;
   let finished = false;
   let floorContactPlayed = false;
+  let onTray = true;
+  let accumulator = 0;
+  const stepMs = 1000 / 60;
 
   const onCollision = (event: Matter.IEventCollision<Matter.Engine>) => {
     const { pairs } = event;
@@ -171,12 +171,15 @@ export function rollCapsule({
     Matter.Composite.clear(engine.world, false);
     Matter.Engine.clear(engine);
   };
+  const lane = direction * Math.random() * Math.min(80, innerWidth * .15);
   const project = (elapsed: number, x: number, y: number) => {
     const progress = Math.min(1, elapsed / 1650);
     const approach = progress * progress * (3 - 2 * progress) * depth;
     const scale = 1 + approach * 0.42;
+    const center = innerWidth / 2;
+    const arc = Math.sin(progress * Math.PI) ** 2;
     return {
-      x: Math.max(surface.safeLeft, Math.min(surface.safeRight, x + direction * approach * 18)),
+      x: center + (x - center) * (1 - approach / depth) + lane * arc,
       y: Math.max(surface.r * scale + 10, Math.min(innerHeight - surface.r * scale - 18, y + approach * Math.min(72, innerHeight * 0.09))),
       scale,
     };
@@ -198,9 +201,17 @@ export function rollCapsule({
         return;
       }
 
-      const delta = Math.min(1000 / 60, Math.max(8, now - previous));
+      accumulator += Math.min(50, now - previous);
       previous = now;
-      Matter.Engine.update(engine, delta);
+      while (accumulator >= stepMs) {
+        // Once the ball rolls past the front lip, only the floor supports it.
+        if (onTray && engine.timing.timestamp >= 150) {
+          Matter.Composite.remove(engine.world, trayBody);
+          onTray = false;
+        }
+        Matter.Engine.update(engine, stepMs);
+        accumulator -= stepMs;
+      }
 
       const x = Math.max(surface.safeLeft, Math.min(surface.safeRight, ball.position.x));
       const y = Math.min(ball.position.y, innerHeight - surface.r - 18);
@@ -210,7 +221,7 @@ export function rollCapsule({
       const position = project(elapsed, x, y);
       onFrame({ x: position.x, y: position.y, angle: ball.angle, scale: position.scale, elapsed });
 
-      const settled = elapsed > 1250 && Math.abs(ball.velocity.x) < 0.18 && Math.abs(ball.velocity.y) < 0.18;
+      const settled = elapsed >= 1650 && Math.abs(ball.velocity.x) < 0.18 && Math.abs(ball.velocity.y) < 0.18;
       if (elapsed >= 2600 || settled) finish();
       else frame = requestAnimationFrame(step);
     };

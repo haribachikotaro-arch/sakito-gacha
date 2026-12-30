@@ -6,10 +6,11 @@ class GachaController < ApplicationController
   end
 
   def draw
-    player = current_player
     count = params.fetch(:count, 1)
     return head :unprocessable_entity unless count.is_a?(Integer) && [1, 10].include?(count)
+    return head :unprocessable_entity if count == 10 && ENV["SAKITO_SINGLE_DRAW_ONLY"] == "true"
 
+    player = current_player
     cost = COST * count
     response = player.with_lock do
       unlimited = ENV["SAKITO_UNLIMITED_POINTS"] == "true"

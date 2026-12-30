@@ -1,12 +1,24 @@
 import { rollCapsule, spillCapsules } from "./capsule-roll";
-import { setCapsulePaint } from "./capsule-skin";
+import { rollingShell, setCapsulePaint } from "./capsule-skin";
 import { isPrizeKind } from "./preferences";
 import { getGachaElements } from "./elements";
+import { scatterPaper, stopPaper } from "./confetti";
+import { writePrizeTitle } from "./catalog";
 import type { SoundName } from "./audio";
 import type { DrawResult, GachaState, Phase } from "./types";
 
 type GachaElements = ReturnType<typeof getGachaElements>;
 const outletLight = (progress: number) => `brightness(${.61 + .39 * progress})`;
+const prizeLights: Readonly<Record<string, string>> = {
+  KITランチ: "#ffd96f",
+  カツ丼: "#ffc576",
+  たまご丼: "#fff08c",
+  カレーライス: "#edb16e",
+  カツカレー: "#f29777",
+  フライドチキン: "#ffb28a",
+  唐揚げ: "#f2a68e",
+  ハーゲンダッツ: "#e6b3e9",
+};
 type Keyframes = Keyframe[] | (() => Keyframe[]);
 type Animate = (
   element: HTMLElement | SVGElement,
@@ -45,6 +57,26 @@ export function createCapsuleAnimation({
   vibrate,
   wait,
 }: CapsuleAnimationOptions) {
+  const storybook = Boolean(ui.revealLayer.closest("[data-gacha-count]"));
+  const seam = storybook ? ui.heroCapsule.querySelector<HTMLElement>(".capsule-seam") : null;
+
+  async function sweepSeam(run: number, quick: boolean) {
+    if (!seam) return;
+    ui.heroCapsule.classList.remove("primed");
+    seam.classList.add("seam-sweeping");
+    try {
+      await animate(seam, [
+        { backgroundPosition: "-30% 50%", backgroundSize: "12% 100%", opacity: 0, transform: "scaleY(.7)" },
+        { backgroundPosition: "-8% 50%", backgroundSize: "24% 100%", opacity: .75, offset: .27 },
+        { backgroundPosition: "68% 50%", backgroundSize: "52% 100%", opacity: 1, transform: "scaleY(1.65)", offset: .58 },
+        { backgroundPosition: "106% 50%", backgroundSize: "35% 100%", opacity: .85, offset: .82 },
+        { backgroundPosition: "125% 50%", backgroundSize: "14% 100%", opacity: 0, transform: "scaleY(.65)" },
+      ], quick ? 320 : 400, run, "linear");
+    } finally {
+      seam.classList.remove("seam-sweeping");
+      for (const property of ["background-position", "background-size", "opacity", "transform"]) seam.style.removeProperty(property);
+    }
+  }
   function setHero(
     x: number,
     y: number,
@@ -82,8 +114,9 @@ export function createCapsuleAnimation({
 
   async function anticipateOpening(run: number, rotation: number) {
     const tremors = [
-      { strength: 2.5, duration: 210, pause: 110, cue: "shakeLight" },
-      { strength: 5, duration: 960, pause: 500, cue: "shake" },
+      { strength: 2, duration: 320, pause: 90, cue: "shakeLight" },
+      { strength: 4, duration: 520, pause: 45, cue: "shake" },
+      { strength: 7, duration: 420, pause: 80, cue: "shake" },
     ] as const;
 
     for (const { strength, duration, pause, cue } of tremors) {
@@ -91,13 +124,14 @@ export function createCapsuleAnimation({
       sound(cue, motionTime(duration));
       vibrate(8);
       await tremble(strength, duration, run, rotation);
-      if (cue === "shake" && !state.skip) ui.heroCapsule.classList.add("primed");
+      if (cue === "shake" && !state.skip && !seam) ui.heroCapsule.classList.add("primed");
       await wait(pause, run);
     }
     check(run);
   }
 
   function hideReveal() {
+    stopPaper(ui.revealLayer);
     state.animations.forEach(animation => animation.cancel());
     state.animations.clear();
     ui.revealLayer.hidden = true;
@@ -110,7 +144,9 @@ export function createCapsuleAnimation({
     ui.heroCapsule.hidden = false;
     ui.heroCapsule.classList.remove("quick-reveal");
     ui.revealedTicket.style.visibility = "";
-    ui.revealLayer.classList.remove("focused", "opening-flash", "batch-ejecting", "batch-opening", "batch-flash");
+    ui.revealedTicket.classList.remove("revealed-result-ticket");
+    ui.revealedTicket.querySelector(".result-ticket")?.remove();
+    ui.revealLayer.classList.remove("focused", "opening-flash", "batch-ejecting", "batch-opening", "batch-flash", "batch-centered");
     ui.revealLayer.style.clipPath = "";
     ui.heroCapsule.style.clipPath = "";
     ui.heroCapsule.style.filter = "";
@@ -131,8 +167,8 @@ export function createCapsuleAnimation({
     const frame = ui.outlet.closest(".outlet-frame");
     const trayElement = frame?.querySelector(".outlet-tray");
     const plinthElement = ui.machine.querySelector(".machine-plinth");
-    const rollDirection = 0;
-    const rollDepth = .92;
+    const rollDirection = Math.random() < .5 ? -1 : 1;
+    const rollDepth = 1.25;
     const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
     const geometry = () => {
@@ -147,7 +183,7 @@ export function createCapsuleAnimation({
         height: 8,
       };
       const plinth = plinthElement?.getBoundingClientRect() ?? machine;
-      const size = Math.max(16, Math.min(42, hole.height * .84, hole.width * .35));
+      const size = Math.max(16, Math.min(50, hole.height * .98, hole.width * .4));
       const radius = size / 2;
       const safeLeft = radius + 12;
       const safeRight = innerWidth - radius - 12;
@@ -155,7 +191,6 @@ export function createCapsuleAnimation({
         innerHeight - radius - 18,
         Math.max(plinth.bottom + radius * .35, tray.bottom + size * .8),
       );
-      const edgeX = clamp(tray.left + tray.width * .5, safeLeft, safeRight);
 
       return {
         hole,
@@ -164,7 +199,6 @@ export function createCapsuleAnimation({
         size,
         r: radius,
         floor,
-        edgeX,
         trayFloor: tray.top + Math.min(2, tray.height * .16),
         safeLeft,
         safeRight,
@@ -204,7 +238,7 @@ export function createCapsuleAnimation({
       x: g.hole.left + g.hole.width * .5,
       y: g.hole.bottom - g.r - g.hole.height * .15,
     });
-    let rotation = Math.random() * 360;
+    let rotation = Math.random() * 40 - 20;
 
     const parabola = (dy: number, rise: number) =>
       dy + 2 * rise + 2 * Math.sqrt(Math.max(0, rise * (rise + dy)));
@@ -265,7 +299,7 @@ export function createCapsuleAnimation({
 
     ui.outlet.classList.add("is-open");
     sound("eject");
-    await moveTo(g => ({ x: g.hole.left + g.hole.width * .38, y: g.hole.bottom - g.r - 2 }), {
+    await moveTo(g => ({ x: g.hole.left + g.hole.width * .5, y: g.hole.bottom - g.r - 2 }), {
       duration: 110,
       fromScale: .72,
       mask: true,
@@ -277,7 +311,7 @@ export function createCapsuleAnimation({
     vibrate([15, 35, 12]);
     await moveTo(g => ({
       x: clamp(
-        g.hole.left + g.hole.width * .5 + rollDirection * Math.min(g.tray.width * .16, g.size * .55),
+        g.hole.left + g.hole.width * .5 + rollDirection * g.size * .12,
         g.tray.left + g.r,
         g.tray.right - g.r,
       ),
@@ -286,12 +320,11 @@ export function createCapsuleAnimation({
     if (state.skip) return;
     sound("tray");
     vibrate(7);
-    await moveTo(g => ({ x: g.edgeX, y: g.trayFloor - g.r }), {
-      duration: 250,
-      easing: "cubic-bezier(.3,.2,.65,1)",
-    });
 
     g = geometry();
+    const sphere = rollingShell(ui.heroCapsule, capsulePaint);
+    const startTilt = rotation * Math.PI / 180;
+    const startX = point(g).x;
     const rolled = await rollCapsule({
       start: point(g),
       surface: g,
@@ -301,14 +334,15 @@ export function createCapsuleAnimation({
       onImpact: () => sound("impact"),
       onContact: () => vibrate(4),
       onFrame: ({ x, y, angle, scale, elapsed }) => {
-        setHero(x, y, g.size, rotation + angle * 180 / Math.PI, {
-          scale,
-          pitch: 8 + Math.sin(Math.PI * Math.min(1, elapsed / 1650)) * 18,
-          yaw: rollDirection * (6 + (scale - 1) * 31),
-          perspective: 560,
-        });
+        const progress = Math.min(1, elapsed / 1650);
+        const travel = progress * progress * (3 - 2 * progress);
+        const lateral = x - startX - (innerWidth / 2 - startX) * travel;
+        sphere.draw(travel * Math.PI * 2, startTilt + angle + lateral / g.r);
+        setHero(x, y, g.size * scale);
       },
     });
+    sphere.remove();
+    const restingSize = g.size * (1 + rollDepth * .42);
     point = () => ({ x: rolled.x, y: rolled.y });
     rotation += rolled.angle * 180 / Math.PI;
     await wait(80, run);
@@ -317,7 +351,7 @@ export function createCapsuleAnimation({
     phase("reveal");
     ui.revealLayer.style.clipPath = "none";
     ui.heroCapsule.style.clipPath = "none";
-    ui.revealLayer.classList.add("focused");
+    if (!storybook) ui.revealLayer.classList.add("focused");
     ui.scene.setAttribute("aria-busy", "true");
     const restingPoint = point;
     const restingRotation = ((rotation % 360) + 360) % 360;
@@ -325,7 +359,7 @@ export function createCapsuleAnimation({
     const openingRotation = 90 + Math.round((restingRotation - 90) / 360) * 360;
     g = geometry();
     p = restingPoint(g);
-    setHero(p.x, p.y, g.size, restingRotation);
+    setHero(p.x, p.y, restingSize, restingRotation);
 
     if (reduceMotion()) {
       const center = revealCenter();
@@ -336,7 +370,7 @@ export function createCapsuleAnimation({
       const target = revealCenter();
       const size = Math.min(190, innerWidth * .4);
       return [
-        pose(p.x, p.y, g.size, restingRotation),
+        pose(p.x, p.y, restingSize, restingRotation),
 
         pose(target.x + 8, target.y - 18, size * 1.08, restingRotation + 22, { offset: .78 }),
         pose(target.x, target.y, size, openingRotation),
@@ -351,7 +385,12 @@ export function createCapsuleAnimation({
     const gold = result.type === "gold";
     const prize = isPrizeKind(result.type);
     ui.heroCapsule.dataset.outcome = result.type;
+    if (storybook) {
+      const light = prize ? prizeLights[result.title] ?? (result.title.startsWith("ドリンク") ? "#93dfda" : "#abc6ff") : "#dce7e3";
+      ui.revealLayer.style.setProperty("--opening-light", light);
+    }
     const reduced = reduceMotion();
+    if (storybook && !reduced) ui.revealLayer.classList.add(quick ? "batch-centered" : "focused");
     if (quick && !reduced) {
       sound("shakeLight", 180);
       await tremble(5, 180, run, openingRotation);
@@ -364,31 +403,40 @@ export function createCapsuleAnimation({
     if (state.skip) return;
 
     if (!reduced) {
+      if (seam) {
+        await sweepSeam(run, quick);
+      }
+      if (state.skip) return;
       ui.heroCapsule.classList.add("cracked");
-      await wait(quick ? 190 : 140, run);
+      await wait(quick ? 190 : 350, run);
       if (state.skip) return;
       if (!quick) ui.revealLayer.classList.add("opening-flash");
     }
     const prizeCue = quick ? "open" : "win";
     sound(gold ? "rare" : prize ? prizeCue : result.type === "none" ? "point" : "miss");
     vibrate(gold ? 32 : 16);
-    if (!reduced && !quick) await wait(760, run);
+    if (!reduced && !quick) await wait(1000, run);
     if (state.skip) return;
     if (prize || quick) {
       ui.revealedTicket.dataset.outcome = result.type;
       ui.revealedTicket.style.setProperty("--ticket-angle", `${reduced ? 0 : -openingRotation}deg`);
       if (quick) {
-        ui.revealName.textContent = result.title;
+        writePrizeTitle(ui.revealName, result.title);
         ui.revealStore.textContent = prize ? `利用場所： ${result.store}` : result.store;
       } else {
-        ui.revealName.replaceChildren(...Array.from(ui.resultTitle.childNodes, node => node.cloneNode(true)));
-        ui.revealStore.textContent = ui.resultStore.textContent;
+        const ticket = ui.resultTicket.cloneNode(true) as HTMLElement;
+        ticket.removeAttribute("id");
+        ticket.querySelectorAll("[id]").forEach(element => element.removeAttribute("id"));
+        ticket.hidden = false;
+        ui.revealedTicket.classList.add("revealed-result-ticket");
+        ui.revealedTicket.append(ticket);
       }
     }
     if (quick && !reduced) ui.revealLayer.classList.add("batch-flash");
     ui.heroCapsule.classList.add("split");
-    if (!reduced) await wait(quick ? 285 : prize ? 2200 : 420, run);
-    ui.revealLayer.classList.remove("batch-flash");
+    if (storybook && prize && !reduced) scatterPaper(ui.revealLayer, quick ? 24 : 92, quick);
+    if (!reduced) await wait(quick ? (storybook ? 560 : 285) : prize ? (storybook ? 2650 : 2200) : 420, run);
+    ui.revealLayer.classList.remove("batch-flash", "batch-centered");
   }
 
   async function ejectBatch(results: DrawResult[], paints: string[], run: number) {
@@ -415,14 +463,13 @@ export function createCapsuleAnimation({
       return capsule;
     });
     ui.outlet.classList.add("is-open");
-    await wait(115, run);
-    if (state.skip) return;
     sound("eject");
     const plinth = ui.machine.querySelector(".machine-plinth")?.getBoundingClientRect();
-    const radius = Math.max(10, Math.min(24, outlet.width * .19, innerWidth / 19));
+    const radius = Math.max(10, Math.min(28, outlet.width * .22, innerWidth / 17));
     const floor = Math.min(innerHeight - 24, Math.max(outlet.bottom + radius * 3, (plinth?.bottom ?? outlet.bottom) + 94));
     const mouth = { x: outlet.left + outlet.width / 2, y: Math.min(outlet.bottom + radius * .25, floor - radius * 2.4) };
     ui.batchReveal.style.setProperty("--spill-size", `${radius * 2}px`);
+    const spheres = capsules.map((capsule, i) => rollingShell(capsule, paints[i]));
     await spillCapsules({
       count: capsules.length,
       mouth,
@@ -433,7 +480,8 @@ export function createCapsuleAnimation({
       onFrame: (index, body) => {
         const capsule = capsules[index];
         const exposed = Math.max(0, Math.min(1, (body.position.y - mouth.y + radius * .4) / radius));
-        capsule.style.transform = `translate3d(${body.position.x - radius}px,${body.position.y - radius}px,0) rotate(${body.angle}rad)`;
+        spheres[index].draw((body.position.y - mouth.y) / radius, body.angle);
+        capsule.style.transform = `translate3d(${body.position.x - radius}px,${body.position.y - radius}px,0)`;
         capsule.style.opacity = String(.48 + .52 * exposed);
         capsule.style.clipPath = `inset(${(1 - exposed) * 60}% 0 0)`;
       },
@@ -457,6 +505,7 @@ export function createCapsuleAnimation({
         angle: Math.atan2(rotation.b, rotation.a),
       };
     });
+    spheres.forEach(sphere => sphere.remove());
     ui.batchReveal.classList.add("lined-up");
     for (const capsule of capsules) {
       capsule.style.transform = "";
@@ -511,7 +560,7 @@ export function createCapsuleAnimation({
       ui.heroCapsule.hidden = true;
     }
     ui.batchArchive.classList.add("complete");
-    await wait(650, run);
+    await wait(storybook && results.some(result => isPrizeKind(result.type)) ? 1450 : 650, run);
   }
 
   return { ejectAndReveal, ejectBatch, hideReveal };

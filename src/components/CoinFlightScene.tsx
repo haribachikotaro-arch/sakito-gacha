@@ -3,6 +3,7 @@
 import { Canvas, useFrame } from "@react-three/fiber";
 import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
+import { renderMachine } from "@/lib/gacha/machine-render";
 import type { DrawCount } from "@/lib/gacha/types";
 
 type Flight = {
@@ -29,98 +30,124 @@ type SceneState =
 
 const settings = {
   radius: 0.22,
-  thickness: 0.055,
+  thickness: 0.063,
   duration: 2140,
 };
 
-function CoinDecoration({ color, batch }: { color: string; batch: boolean }) {
-  const stamp = useMemo(() => {
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 512;
-    const pen = canvas.getContext("2d")!;
-    pen.textAlign = "center";
-    pen.fillStyle = batch ? "#fff0bf" : "#71542e";
-    pen.strokeStyle = "#ffe2a0";
-    pen.lineWidth = 4;
-    pen.font = `bold ${batch ? 220 : 275}px Georgia, serif`;
-    const mark = batch ? "10" : "S";
-    const bounds = pen.measureText(mark);
-    const x = batch ? 256 + (bounds.actualBoundingBoxLeft - bounds.actualBoundingBoxRight) / 2 : 256;
-    const y = batch ? 256 + (bounds.actualBoundingBoxAscent - bounds.actualBoundingBoxDescent) / 2 : 337;
-    pen.strokeText(mark, x, y);
-    pen.fillText(mark, x, y);
-    pen.font = "bold 36px Georgia, serif";
-    pen.fillText("SAKITO", 256, 425);
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    return texture;
+function mintStamp(batch: boolean) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 512;
+  const ctx = canvas.getContext("2d")!;
+  ctx.translate(256, 256);
+  ctx.textAlign = "center";
+  ctx.font = "bold 35px Georgia, serif";
+  // Offset the light edge slightly below the inscription like a die impression.
+  for (const highlight of [true, false]) {
+    ctx.save();
+    ctx.translate(0, highlight ? 2 : 0);
+    ctx.fillStyle = highlight ? "#ffffffbf" : batch ? "#794315" : "#354d64";
+    Array.from("SAKITO").forEach((letter, index) => {
+      ctx.save();
+      ctx.rotate((index - 2.5) * .216);
+      ctx.fillText(letter, 0, -166);
+      ctx.restore();
+    });
+    ctx.beginPath();
+    ctx.moveTo(0, 151);
+    ctx.lineTo(11, 162);
+    ctx.lineTo(0, 173);
+    ctx.lineTo(-11, 162);
+    ctx.closePath();
+    for (const side of [-1, 1]) {
+      ctx.moveTo(20 * side, 159);
+      ctx.lineTo(82 * side, 162);
+      ctx.lineTo(20 * side, 165);
+      ctx.closePath();
+    }
+    ctx.fill();
+    ctx.restore();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function CoinDecoration({ color, batch, stamp }: { color: string; batch: boolean; stamp: THREE.Texture }) {
+  const face = useMemo(() => {
+    const disk = new THREE.Shape();
+    disk.absarc(0, 0, .182, 0, Math.PI * 2, false);
+    const one = new THREE.Path();
+    const x = batch ? -.071 : 0;
+    const h = batch ? .079 : .091;
+    // Flared foot and curved shoulder echo the lettering on the cabinet.
+    one.moveTo(x-.05,-h);
+    one.lineTo(x-.05,-h+.013);
+    one.quadraticCurveTo(x-.018,-h+.013,x-.018,-h+.029);
+    one.lineTo(x-.018,h-.041);
+    one.lineTo(x-.051,h-.049);
+    one.lineTo(x-.051,h-.034);
+    one.lineTo(x+.006,h);
+    one.lineTo(x+.018,h);
+    one.lineTo(x+.018,-h+.029);
+    one.quadraticCurveTo(x+.018,-h+.013,x+.05,-h+.013);
+    one.lineTo(x+.05,-h);
+    one.closePath();
+    disk.holes.push(one);
+    const shapes = [disk];
+    if (batch) {
+      const zero = new THREE.Path();
+      zero.absellipse(.056, 0, .062, .081, 0, 2 * Math.PI, true, 0);
+      disk.holes.push(zero);
+      const center = new THREE.Shape();
+      center.absellipse(.056, 0, .029, .064, 0, 2 * Math.PI, false, 0);
+      shapes.push(center);
+    }
+    return shapes;
   }, [batch]);
-  useEffect(() => () => stamp.dispose(), [stamp]);
-  const teeth = Array.from({ length: 64 }, (_, index) => {
-    const angle = (index / 64) * Math.PI * 2;
-    return <mesh key={index} position={[Math.cos(angle) * 0.205, 0.031, Math.sin(angle) * 0.205]} rotation={[0, -angle, 0]}>
-      <boxGeometry args={[0.009, 0.006, 0.024]} />
-      <meshStandardMaterial color={batch && index % 4 < 2 ? "#bd543e" : color} metalness={0.92} roughness={0.28} />
-    </mesh>;
-  });
-  return <group>
-    {teeth}
-    {batch && <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0.033, 0]}>
-      <torusGeometry args={[0.138, 0.004, 8, 80]} />
-      <meshStandardMaterial color="#ffe18d" emissive="#9b501d" emissiveIntensity={0.36} metalness={0.84} roughness={0.24} />
-    </mesh>}
-    <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0.031, 0]}>
-      <torusGeometry args={[0.157, 0.006, 8, 96]} />
-      <meshStandardMaterial color={color} metalness={0.9} roughness={0.25} />
+  return <group position={[0,(settings.thickness-.055)/2,0]}>
+    <mesh rotation={[-Math.PI/2,0,0]} position={[0,.037,0]}>
+      <planeGeometry args={[.36,.36]} />
+      <meshBasicMaterial map={stamp} transparent depthWrite={false} />
     </mesh>
     <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0.032, 0]}>
-      <torusGeometry args={[0.188, 0.009, 8, 96]} />
-      <meshStandardMaterial color={color} metalness={0.92} roughness={0.24} />
+      <torusGeometry args={[.19,.003,10,128]} />
+      <meshStandardMaterial color={color} metalness={.72} roughness={.27} />
     </mesh>
-    <mesh position={[0, .039, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-      <planeGeometry args={[.34, .34]} />
-      <meshStandardMaterial
-        map={stamp}
-        alphaTest={.2}
-        roughness={.45}
-      />
+    <mesh position={[0,.028,0]} rotation={[-Math.PI/2,0,0]}>
+      <circleGeometry args={[.181,96]} />
+      <meshStandardMaterial color={batch ? "#95511c" : "#405973"} metalness={.36} roughness={.36} />
+    </mesh>
+    <mesh position={[0,.029,0]} rotation={[-Math.PI/2,0,0]}>
+      <extrudeGeometry args={[face, {depth:.005,bevelSize:.004,bevelThickness:.002,bevelSegments:4,curveSegments:48}]} />
+      <meshPhysicalMaterial color={color} metalness={.48} roughness={.2} clearcoat={.85} clearcoatRoughness={.13}
+        onBeforeCompile={shader=>{
+          shader.vertexShader="varying vec2 facePos;\n"+shader.vertexShader.replace("#include <begin_vertex>", `
+            #include <begin_vertex>
+            facePos=position.xy/.182;
+          `);
+          shader.fragmentShader="varying vec2 facePos;\n"+shader.fragmentShader.replace("#include <opaque_fragment>", `
+            vec3 ray=reflect(-normalize(vViewPosition),normal);
+            float sweep=dot(facePos,vec2(.42,.91))-.4+ray.x*.7;
+            float gloss=exp(-sweep*sweep*5.)+.36*exp(-sweep*sweep*95.);
+            float satin=.018*sin(length(facePos)*420.);
+            outgoingLight+=diffuseColor.rgb*(.12+satin)+vec3(.39,.38,.34)*gloss*max(normal.z,0.);
+            outgoingLight*=1.+.78*normal.y;
+            #include <opaque_fragment>
+          `);
+        }}/>
     </mesh>
   </group>;
 }
 
-function chargeShader(material: THREE.MeshStandardMaterial, charge: { value: number }, height: THREE.Vector2) {
-  material.onBeforeCompile = shader => {
-    shader.uniforms.uCharge = charge;
-    shader.uniforms.uCoinHeight = { value: height };
-    shader.vertexShader = `varying float vCoinHeight;
-${shader.vertexShader}`.replace(
-      "#include <begin_vertex>",
-      "#include <begin_vertex>\nvCoinHeight = (modelMatrix * vec4(transformed, 1.0)).y;",
-    );
-    shader.fragmentShader = `uniform float uCharge; uniform vec2 uCoinHeight; varying float vCoinHeight;
-${shader.fragmentShader}`.replace(
-      "#include <color_fragment>",
-      `#include <color_fragment>
-      float height = (vCoinHeight - uCoinHeight.x) / uCoinHeight.y;
-      float edge = mix(-1.12, 1.12, uCharge);
-      float fill = uCharge >= 1.0 ? 1.0 : smoothstep(-0.10, 0.10, edge - height);
-      float tone = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-      diffuseColor.rgb = mix(tone * vec3(0.89, 0.97, 1.08), diffuseColor.rgb, fill);`,
-    );
-  };
-  material.needsUpdate = true;
-}
-
 function Coin({ scene, onDone }: { scene: SceneState; onDone: () => void }) {
   const batch = (scene.mode === "flight" ? scene.flight.count : scene.count) === 10;
-  const trim = batch ? "#ffe28b" : "#dcae4e";
+  const trim = batch ? "#edb65b" : "#c1d2dd";
+  const stamp = useMemo(() => mintStamp(batch), [batch]);
+  useEffect(() => () => stamp.dispose(), [stamp]);
   const ref = useRef<THREE.Mesh>(null);
   const occluder = useRef<THREE.Mesh>(null);
   const activeFlight = useRef<Flight | null>(null);
   const started = useRef(0);
-  const charge = useMemo(() => ({ value: 0 }), []);
-  const chargeHeight = useMemo(() => new THREE.Vector2(0, 1), []);
-  const chargedMaterials = useRef(new WeakSet<THREE.Material>());
   const completed = useRef(false);
   const camera = useRef<THREE.PerspectiveCamera>(null);
   const canvasBounds = useRef<DOMRect>(null);
@@ -147,16 +174,9 @@ function Coin({ scene, onDone }: { scene: SceneState; onDone: () => void }) {
       const launch = scene.launch;
       const progress = launch ? (performance.now() - launch.started) / launch.duration : 0;
       const spin = THREE.MathUtils.smoothstep(progress, 0, 1);
-      ref.current.rotation.set(Math.PI / 2 + spin * 4 * Math.PI, spin * 2 * Math.PI, 0);
+      const tilt = Math.atan2(activeCamera.position.y-center.y,activeCamera.position.z-center.z);
+      ref.current.rotation.set(Math.PI / 2 - tilt + .105 + spin * 4 * Math.PI, spin * 2 * Math.PI, -.115);
       ref.current.scale.setScalar(center.distanceTo(edge) / settings.radius);
-      chargeHeight.set(center.y, settings.radius * ref.current.scale.x);
-      charge.value = batch || scene.charged ? 1 : THREE.MathUtils.smoothstep(progress, .36, .98);
-      ref.current.traverse(object => {
-        const material = (object as THREE.Mesh).material;
-        if (!(material instanceof THREE.MeshStandardMaterial) || chargedMaterials.current.has(material)) return;
-        chargeShader(material, charge, chargeHeight);
-        chargedMaterials.current.add(material);
-      });
       if (occluder.current) occluder.current.visible = false;
       return;
     }
@@ -170,7 +190,6 @@ function Coin({ scene, onDone }: { scene: SceneState; onDone: () => void }) {
       const edge = world(new DOMRect(start.right, start.top, 0, start.height), .12);
       ref.current.scale.setScalar(center.distanceTo(edge) / settings.radius);
     }
-    charge.value = 1;
     const t = Math.min(1, (performance.now() - started.current) / settings.duration);
     const { start, target, crest, strength } = flight;
     const cx = target.left + target.width / 2;
@@ -184,17 +203,17 @@ function Coin({ scene, onDone }: { scene: SceneState; onDone: () => void }) {
     const insertion = Math.max(0, (t - contact) / (1 - contact));
     const x = THREE.MathUtils.lerp(start.left + start.width / 2, cx, THREE.MathUtils.smoothstep(travel, 0, 1));
     const descent = THREE.MathUtils.clamp((t - riseEnd) / (contact - riseEnd), 0, 1);
+    const rise = Math.min(t / riseEnd, 1);
     const y = t < riseEnd
-      ? peakY + (startY - peakY) * (1 - t / riseEnd) ** 2
+      ? peakY + (startY - peakY) * (1 - rise) ** 3.6
       : t < contact
-        ? peakY + (contactY - peakY) * descent ** 2 * (2.85 - 1.85 * descent)
+        ? peakY + (contactY - peakY) * descent ** 2.6
         : contactY + diameter * 1.15 * insertion;
     // Constant physical diameter. Solve the terminal camera distance from the slit width.
     const eye = camera.current.position.z;
     const endDistance = (eye - .12) * start.width / diameter;
     const depth = eye - THREE.MathUtils.lerp(eye - .12, endDistance, THREE.MathUtils.smoothstep(travel, 0, 1) ** 1.5);
     ref.current.position.copy(world(new DOMRect(x, y, 0, 0), depth));
-    const rise = Math.min(t / riseEnd, 1);
     const turns = t < riseEnd
       ? 3 * (rise + strength * .35 * rise * (1 - rise))
       : 3 + 2.75 * descent + .25 * (1 - (1 - insertion) ** 2);
@@ -217,17 +236,36 @@ function Coin({ scene, onDone }: { scene: SceneState; onDone: () => void }) {
   return <><mesh ref={ref}>
     <cylinderGeometry args={[settings.radius, settings.radius, settings.thickness, 96, 4, false]} />
     <meshPhysicalMaterial
-      color={batch ? "#a13728" : "#dcae4e"}
-      metalness={batch ? 0.55 : 0.86}
-      roughness={0.28}
-      clearcoat={0.72}
-      clearcoatRoughness={0.16}
-      emissive="#606060"
-      emissiveIntensity={0.1}
+      onBeforeCompile={shader => {
+        // A soft strip reflection across the polished face, following the viewing angle.
+        shader.vertexShader = "varying vec2 polishUV;\n" + shader.vertexShader.replace("#include <begin_vertex>", `
+          #include <begin_vertex>
+          polishUV = uv - .5;
+        `);
+        shader.fragmentShader = "varying vec2 polishUV;\n" + shader.fragmentShader.replace("#include <opaque_fragment>", `
+          vec3 reflected = reflect(-normalize(vViewPosition), normal);
+          float stripe = dot(polishUV, vec2(.8, -.6)) + .17 + reflected.x * .32;
+          outgoingLight += vec3(.48,.46,.42) * exp(-stripe * stripe * 95.);
+          if(abs(normal.y)<.99 && abs(normal.z)<.58)
+            outgoingLight *= .79+.21*cos(polishUV.x*628.31853);
+          #include <opaque_fragment>
+        `);
+      }}
+      color={trim}
+      metalness={.46}
+      roughness={.19}
+      clearcoat={.9}
+      clearcoatRoughness={.12}
+      emissive={trim}
+      emissiveIntensity={.12}
     />
-    <CoinDecoration color={trim} batch={batch} />
+    <mesh rotation={[Math.PI/2,0,0]} position={[0,settings.thickness/2-.0015,0]}>
+      <torusGeometry args={[.213,.007,12,128]} />
+      <meshStandardMaterial color={trim} metalness={.52} roughness={.23} />
+    </mesh>
+    <CoinDecoration color={trim} batch={batch} stamp={stamp} />
     <group rotation={[Math.PI, 0, 0]}>
-      <CoinDecoration color={trim} batch={batch} />
+      <CoinDecoration color={trim} batch={batch} stamp={stamp} />
     </group>
   </mesh>
   <mesh ref={occluder} visible={false} renderOrder={-10}>
@@ -236,11 +274,27 @@ function Coin({ scene, onDone }: { scene: SceneState; onDone: () => void }) {
   </mesh></>;
 }
 
-class CoinCanvasBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+class CoinCanvasBoundary extends Component<{ children: ReactNode; onFailure: () => void }, { failed: boolean }> {
   state = { failed: false };
 
   static getDerivedStateFromError() {
     return { failed: true };
+  }
+
+  componentDidCatch() {
+    this.props.onFailure();
+  }
+
+  retry = () => {
+    if (this.state.failed) this.setState({ failed: false });
+  };
+
+  componentDidMount() {
+    window.addEventListener("focus", this.retry);
+  }
+
+  componentWillUnmount() {
+    window.removeEventListener("focus", this.retry);
   }
 
   render() {
@@ -248,9 +302,11 @@ class CoinCanvasBoundary extends Component<{ children: ReactNode }, { failed: bo
   }
 }
 
-export function CoinFlightScene() {
+export function CoinFlightScene({ softFinish = false }: { softFinish?: boolean } = {}) {
   const [scene, setScene] = useState<SceneState | null>(null);
   const [ready, setReady] = useState(false);
+  const contextEvents = useRef<AbortController | null>(null);
+  useEffect(() => () => contextEvents.current?.abort(), []);
   useEffect(() => {
     const start = (event: Event) => {
       const detail = (event as CustomEvent<Flight>).detail;
@@ -276,13 +332,21 @@ export function CoinFlightScene() {
   };
   return <div className="coin-flight-webgl" aria-hidden="true" data-webgl-ready={ready}
     style={{ visibility: scene ? "visible" : "hidden" }}>
-    <CoinCanvasBoundary>
+    <CoinCanvasBoundary onFailure={() => setReady(false)}>
     <Canvas style={{ pointerEvents: "none" }} camera={{ position: [0, 0, 7], fov: 35 }} dpr={[1, 2]}
       gl={{ alpha: true, antialias: true, powerPreference: "default" }}
-      onCreated={() => setReady(true)}>
+      onCreated={({ gl }) => {
+        renderMachine(gl);
+        contextEvents.current?.abort();
+        const events = new AbortController();
+        contextEvents.current = events;
+        gl.domElement.addEventListener("webglcontextlost", () => setReady(false), { signal: events.signal });
+        gl.domElement.addEventListener("webglcontextrestored", () => setReady(true), { signal: events.signal });
+        setReady(!gl.getContext().isContextLost());
+      }}>
       <ambientLight intensity={1.4} />
-      <directionalLight position={[-3, 4, 5]} intensity={4} color="#fafcff" />
-      <pointLight position={[0, 1, 3]} intensity={3} color="#edf4ff" />
+      <directionalLight position={[-3, 4, 5]} intensity={softFinish ? 3.4 : 4} color="#fafcff" />
+      <pointLight position={[0, 1, 3]} intensity={softFinish ? 2.2 : 3} color="#edf4ff" />
       {scene && <Coin scene={scene} onDone={done} />}
     </Canvas>
     </CoinCanvasBoundary>

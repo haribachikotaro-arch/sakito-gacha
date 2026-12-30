@@ -35,20 +35,9 @@ export function GachaOverlays() {
       </div>
       <div className="coin-gesture" id="coinGesture" aria-hidden="true" hidden>
         <svg className="pull-arrow" id="pullArrow" viewBox="0 0 64 120">
-          <defs>
-            <linearGradient id="gestureBrass" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0" stopColor="#a4824b" />
-              <stop offset=".32" stopColor="#d8b777" />
-              <stop offset=".52" stopColor="#fff0bf" />
-              <stop offset=".72" stopColor="#d3ae69" />
-              <stop offset="1" stopColor="#9b7841" />
-            </linearGradient>
-          </defs>
-          <path
-            className="pull-arrow-shape"
-            id="pullArrowShape"
-            d="M28 3 H36 V95 L48 85 L52 90 L32 117 L12 90 L16 85 L28 95 Z"
-          />
+          <defs><path id="pullArrowShape" /></defs>
+          <use href="#pullArrowShape" className="pull-arrow-shape pull-arrow-outline" />
+          <use href="#pullArrowShape" className="pull-arrow-shape" />
         </svg>
         <span id="gestureLabel">上にはじけ！</span>
       </div>

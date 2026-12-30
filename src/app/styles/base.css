@@ -313,14 +313,14 @@ body[data-phase=charging] .scene {
 }
 
 body[data-phase=ready] .machine {
-  animation: coin-insert-settle 430ms ease-out both;
+  animation: coin-insert-settle 360ms ease-in-out both;
 }
 
 @keyframes coin-insert-settle {
-  0%, 100% { translate: 0 0; }
-  15% { translate: 0 2px; }
-  38% { translate: 0 -1px; }
-  63% { translate: 0 .5px; }
+  0%, 100% { transform: scaleY(1); }
+  18% { transform: scaleY(.996); }
+  50% { transform: scaleY(1.0015); }
+  78% { transform: scaleY(.9995); }
 }
 
 .machine::before {
@@ -733,11 +733,6 @@ body[data-phase=throwing] .coin-slot {
   transition: opacity .14s ease;
 }
 
-.machine.cranking .handle-mount::before {
-  opacity: .9;
-  animation: gear-turn .42s steps(6, end) infinite;
-}
-
 .handle {
   position: absolute;
   inset: 7%;
@@ -886,9 +881,6 @@ body[data-phase=turning] .status {
   box-shadow: 3px 4px 0 #9eab8e, 0 10px 10px #263b2833;
 }
 
-.machine.cranking {
-  animation: crank-nudge .2s steps(3, end);
-}
 
 .play-controls {
   display: grid;
@@ -973,6 +965,13 @@ body[data-phase=turning] .status {
   text-align: left;
 }
 
+.coin-action.coin-issue-action {
+  width: max-content;
+  min-width: 0;
+  max-width: 100%;
+  grid-template-columns: auto;
+}
+
 .coin-action:hover:not(:disabled) {
   background: #426c52;
 }
@@ -1022,27 +1021,55 @@ body[data-phase=turning] .status {
 }
 
 
-.machine.latched .handle-dial { animation: handle-rebound 155ms ease-out; }
+.handle.snapping .handle-dial { animation: handle-rebound 135ms cubic-bezier(.12,.68,.28,1); }
 @media (prefers-reduced-motion: no-preference) {
-  .machine.latched { animation: cabinet-latch 390ms ease-out; }
+  .machine.latched { animation: cabinet-latch 480ms ease-in-out; }
 }
 @keyframes cabinet-latch {
   0%, 100% { transform: none; }
-  20% { transform: translate(2px, 4px) rotate(.65deg); }
-  47% { transform: translate(-2px, -2px) rotate(-.4deg); }
-  73% { transform: translate(1px, 1px) rotate(.15deg); }
+  14% { transform: rotate(.44deg) scaleY(.995); }
+  39% { transform: rotate(-.26deg) scaleY(1.001); }
+  64% { transform: rotate(.12deg) scaleY(.999); }
+  84% { transform: rotate(-.04deg); }
 }
 @keyframes handle-rebound {
   0%, 100% { transform: rotate(var(--rotation)); }
-  36% { transform: rotate(calc(var(--rotation) - 2deg)); }
+  30% {
+    transform: rotate(calc(var(--rotation) + 6deg));
+    animation-timing-function: cubic-bezier(.32,0,.12,1);
+  }
 }
 
-.machine.latched .handle-grip::after {
+.handle.snapping .handle-grip::after {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
   background: linear-gradient(110deg, transparent, #fff1bb, transparent) 110% 0 / 220% 100%;
-  animation: brass-glint 170ms ease-out both;
+  animation: brass-glint 135ms linear both;
 }
 @keyframes brass-glint { to { opacity: 0; background-position: 0 0; } }
+
+.machine:not(.live-machine):not(.fallback-machine) > * { visibility: hidden; }
+.machine:not(.live-machine):not(.fallback-machine)::after {
+  content: "";
+  position: absolute;
+  inset: -4.83871% -21.875%;
+  background: url("/gacha/cabinet.webp") center / 100% 100% no-repeat;
+}
+.machine.live-machine > :not(.cabinet-view) { opacity: 0; }
+.cabinet-view {
+  position: absolute;
+  width: 143.75%;
+  height: 109.67742%;
+  left: -21.875%;
+  top: -4.83871%;
+  pointer-events: none;
+}
+body[data-phase=idle] .machine.live-machine {
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+}
+body[data-phase=idle] .machine.live-machine.inspecting { cursor: grabbing; }
+body[data-phase=idle] .machine.live-machine * { pointer-events: none; }

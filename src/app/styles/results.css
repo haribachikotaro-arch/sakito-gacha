@@ -59,14 +59,12 @@ body:has(.reveal-layer.opening-flash)::after {
   content: ""; position: fixed; z-index: 2147483647; inset: 0;
   background: #fff;
   opacity: 0; pointer-events: none;
-  animation: capsule-opening-flash 760ms linear both;
+  animation: capsule-opening-flash 1000ms ease-in-out both;
 }
 
 @keyframes capsule-opening-flash {
-  0% { opacity: .22; }
-  18% { opacity: .62; }
-  33%, 58% { opacity: 1; }
-  82% { opacity: .48; }
+  0% { opacity: .06; }
+  36%, 64% { opacity: 1; }
   100% { opacity: 0; }
 }
 
@@ -148,7 +146,7 @@ body:has(.reveal-layer.opening-flash)::after {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .playground { animation: gacha-enter 360ms ease-out both; }
+  .flow-steps, .play-controls { animation: gacha-enter 360ms ease-out both; }
   .hero-capsule.split:is([data-outcome="normal"], [data-outcome="gold"]) .capsule-stars i {
     animation: capsule-sparkle 420ms ease-out both;
   }
@@ -210,18 +208,21 @@ body:has(.reveal-layer.opening-flash)::after {
 }
 
 .hero-capsule.cracked:not(.split) .shell {
-  transition: transform 120ms ease-out;
+  transition: transform 710ms cubic-bezier(.16,.55,.5,1);
 }
-.hero-capsule.cracked:not(.split) .shell-top { transform: translateY(-3%); }
-.hero-capsule.cracked:not(.split) .shell-bottom { transform: translateY(3%); }
-.hero-capsule.cracked:not(.split):is([data-outcome="normal"], [data-outcome="gold"])::before {
+.hero-capsule.quick-reveal.cracked:not(.split) .shell {
+  transition-duration: 180ms;
+}
+.hero-capsule { --shell-crack: 1.5%; }
+.hero-capsule.cracked:not(.split) .shell-top { transform: translateY(calc(-1 * var(--shell-crack))); }
+.hero-capsule.cracked:not(.split) .shell-bottom { transform: translateY(var(--shell-crack)); }
+.hero-capsule.cracked:not(.split)::before {
   content: "";
   position: absolute;
   z-index: 2;
-  inset: 35% 23%;
-  border-radius: 2px;
-  background: #14120f;
-  transform: rotate(-8deg);
+  /* The capsule is rotated 90 degrees for the sideways split. */
+  inset: 25% 36%;
+  background: #050505;
 }
 
 .hero-capsule.split .shell-top {
@@ -236,6 +237,29 @@ body:has(.reveal-layer.opening-flash)::after {
 
 .hero-capsule.split .shell::before {
   content: none;
+}
+
+.hero-capsule:not(.split) .shell {
+  box-shadow: inset -9px -10px 17px #18203544, inset 5px 6px 13px #fff8;
+}
+.hero-capsule.hollow.split .shell {
+  clip-path: none;
+  filter: drop-shadow(2px 5px 5px #171a2638);
+}
+.hero-capsule.hollow.split .shell { background: none; }
+.hero-capsule.hollow.split .shell-top::after { background-image: var(--open-top); }
+.hero-capsule.hollow.split .shell-bottom::after { background-image: var(--open-bottom); }
+.hero-capsule.hollow.split .shell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background-size: 100% 100%;
+  animation: shell-tilt 230ms ease-out both;
+}
+@keyframes shell-tilt {
+  from { transform: scaleY(.64); opacity: 1; }
+  to { transform: scaleY(1); opacity: 1; }
 }
 
 .hero-capsule.split .capsule-seam {
@@ -295,10 +319,16 @@ body:has(.reveal-layer.opening-flash)::after {
 
 .revealed-ticket-copy {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: center;
   justify-items: center;
   gap: 7px;
   padding: 12px 7px;
+}
+
+.revealed-ticket-copy > :has(> .ticket-qualifier) {
+  justify-self: stretch;
+  min-width: 0;
 }
 
 .revealed-ticket-brand {
@@ -314,8 +344,14 @@ body:has(.reveal-layer.opening-flash)::after {
   text-align: center;
 }
 
-#revealName .ticket-qualifier {
-  font-size: .75em;
+:where(h1, strong, span):has(> .ticket-qualifier) {
+  display: block;
+  container-type: inline-size;
+}
+
+.ticket-qualifier {
+  white-space: nowrap;
+  font-size: min(1em, var(--qualifier-fit));
 }
 
 .revealed-ticket-store {
@@ -391,6 +427,8 @@ dialog::backdrop {
 }
 
 .result-dialog {
+  width: min(calc(100% - 24px), 560px);
+  max-height: 94svh;
   padding: 22px 24px 24px;
   background-image: repeating-linear-gradient(0deg, #55391c06 0 1px, transparent 1px 4px);
 }
@@ -505,6 +543,14 @@ dialog::backdrop {
   box-shadow: inset 0 0 0 2px var(--green-dark), inset 0 0 0 3px #cbb27a82;
 }
 
+#againButton {
+  background: #2c3e50;
+  color: #fff;
+  border: 1px solid #2c3e50;
+  border-radius: 2px;
+  box-shadow: none;
+}
+
 .main-action span {
   margin-left: 8px;
   font-size: 11px;
@@ -568,12 +614,6 @@ dialog::backdrop {
   border: 0;
 }
 
-@keyframes crank-nudge {
-  0%, 100% { transform: translateX(0) rotate(0); }
-  24% { transform: translateX(-.35px) rotate(-.06deg); }
-  49% { transform: translateX(.55px) rotate(.1deg); }
-  74% { transform: translateX(-.2px) rotate(-.04deg); }
-}
 
 @keyframes gear-turn {
   to { transform: rotate(calc(var(--rotation, 90deg) + 60deg)); }
@@ -613,7 +653,7 @@ dialog::backdrop {
 
 /* The capsule finishes its entrance rotated 90 degrees, so local X is screen height. */
 @keyframes shell-burst {
-  from { transform: translateY(calc(3% * var(--shell-side))); }
+  from { transform: translateY(calc(var(--shell-crack) * var(--shell-side))); }
   to {
     transform:
       translate(
@@ -710,7 +750,7 @@ dialog::backdrop {
   --shell-ticket-gap: 16px;
 }
 .hero-capsule.split .shell {
-  animation: shell-burst 400ms cubic-bezier(.13,.84,.25,1) both;
+  animation: shell-burst 330ms cubic-bezier(.08,.94,.19,1) both;
 }
 @media (max-width: 560px) {
   .hero-capsule.split {
@@ -778,6 +818,54 @@ dialog::backdrop {
   .result-dialog[open] { animation: gacha-enter .18s ease-out both; }
 }
 .result-ticket { position: relative; }
+.hero-capsule .revealed-ticket.revealed-result-ticket {
+  display: block;
+  width: min(290px, 68vw);
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.revealed-result-ticket > :not(.result-ticket) { display: none; }
+.result-dialog.ticket-arrival[open] { animation: none; }
+.result-dialog.ticket-only-dialog {
+  width: min(calc(100% - 24px), 420px);
+  max-height: none;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.ticket-only-dialog::backdrop { background: #2d2118d9; }
+.ticket-only-dialog > .result-brand { display: none; }
+.ticket-only-dialog .result-ticket {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-height: min-content;
+}
+.ticket-only-dialog .result-actions { display: none; }
+.gacha-bonus-notice {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 12px 0 0;
+  padding: 11px 14px;
+  border: 2px solid #a96624;
+  background: #f2a01a;
+  color: #fffdf6;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.5;
+  text-align: center;
+}
+.result-dialog.ticket-in-flight[open] {
+  background: none;
+  border-color: transparent;
+  box-shadow: none;
+  scrollbar-color: transparent transparent;
+}
+.result-dialog.ticket-in-flight > :not(.gacha-confetti) { visibility: hidden; }
 .result-ticket:is([data-outcome="normal"], [data-outcome="gold"]) {
   padding-top: 24px;
   background:
@@ -788,7 +876,7 @@ dialog::backdrop {
 .result-ticket h1 { overflow-wrap: anywhere; }
 
 .ticket-crest { display: none; }
-.result-ticket[data-outcome="gold"] .ticket-crest {
+.result-ticket[data-outcome="gold"]:not([data-hide-crest]) .ticket-crest {
   position: absolute;
   top: 10px;
   right: 10px;
@@ -802,12 +890,23 @@ dialog::backdrop {
   background: linear-gradient(130deg, #fdf1b4 12%, #d49c38 46%, #fff2ac 58%, #b47c23 92%);
   font: 700 18px Georgia, serif;
 }
-.result-ticket[data-outcome="gold"] h1 { padding-right: 28px; }
+.result-ticket[data-outcome="gold"]:not([data-hide-crest]) h1 { padding-right: 28px; }
 
 .batch-reveal {
   position: absolute;
   z-index: 3;
   inset: 0;
+}
+
+.rolling-sphere {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+:is(.hero-capsule, .batch-capsule):has(> .rolling-sphere) > .shell {
+  visibility: hidden;
 }
 
 .batch-capsule {
@@ -911,6 +1010,7 @@ dialog::backdrop {
 }
 
 .batch-archive .revealed-ticket-copy {
+  container-type: inline-size;
   gap: 0;
   padding: 2px;
   text-align: center;
@@ -919,17 +1019,29 @@ dialog::backdrop {
   overflow-wrap: anywhere;
 }
 
+.batch-archive .revealed-ticket-copy > :has(> .ticket-qualifier) {
+  font-size: min(1em, 12.5cqi);
+}
+
 .batch-archive :is(.revealed-ticket-brand, .revealed-ticket-store) {
   display: none;
 }
 
 @media (max-width: 600px) {
   .batch-archive {
-    --archive-row: clamp(37px, 7svh, 57px);
+    --archive-row: clamp(43px, 7svh, 57px);
     grid-template-columns: repeat(4, minmax(0, 1fr));
     grid-template-rows: repeat(3, var(--archive-row));
     gap: 5px;
   }
+}
+
+@media (max-width: 460px) {
+  .batch-archive {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(5, var(--archive-row));
+  }
+  .batch-archive .revealed-ticket-copy { font-size: clamp(10px, 3vw, 13px); }
 }
 
 .result-dialog.batch-dialog {
@@ -952,6 +1064,7 @@ dialog::backdrop {
 
 .batch-tickets .result-ticket {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 7px;
   min-height: 83px;

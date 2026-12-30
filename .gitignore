@@ -9,3 +9,4 @@ out/
 !.env.example
 
 /debug.log
+/rails-prototype/sakito-build/

@@ -12,6 +12,7 @@
       window.SAKITO_DRAW_ENDPOINT = "/user/prizes/draw.json";
       window.SAKITO_INITIAL_POINTS = <%= @player.points %>;
       window.SAKITO_UNLIMITED_POINTS = <%= ENV["SAKITO_UNLIMITED_POINTS"] == "true" %>;
+      window.SAKITO_SINGLE_DRAW_ONLY = <%= ENV["SAKITO_SINGLE_DRAW_ONLY"] == "true" %>;
     <% end %>
     <script src="<%= gacha_asset_url("gacha.js") %>" defer></script>
   </head>

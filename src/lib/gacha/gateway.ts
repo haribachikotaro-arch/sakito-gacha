@@ -4,6 +4,8 @@ import { COIN_COST, type CapsuleColor, type DrawCount, type DrawResult } from ".
 export interface DrawResponse {
   results: DrawResult[];
   points?: number;
+  weeklyRemaining?: number;
+  notice?: string;
 }
 
 export function createDrawGateway() {
@@ -26,14 +28,22 @@ export function createDrawGateway() {
         signal,
       });
 
-      if (!response.ok) throw new Error("Draw unavailable");
+      if (!response.ok) {
+        const error = response.status === 422 ? await response.json().catch(() => null) : null;
+        if (typeof error?.error === "string") throw new DrawRejected(error.error);
+        throw new Error("Draw unavailable");
+      }
       const payload = await response.json();
       const results = count === 1 ? [payload] : payload.results;
-      if (!Array.isArray(results) || results.length !== count) throw new Error("Invalid draw count");
+      if (!Array.isArray(results) || results.length < 1 || results.length > count) throw new Error("Invalid draw count");
       return {
         results: results.map(normalizeDrawResult),
         points: typeof payload.points === "number" ? payload.points : undefined,
+        weeklyRemaining: typeof payload.weekly_remaining === "number" ? payload.weekly_remaining : undefined,
+        notice: typeof payload.notice === "string" ? payload.notice : undefined,
       };
     },
   };
 }
+
+export class DrawRejected extends Error {}

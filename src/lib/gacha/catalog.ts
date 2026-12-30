@@ -2,14 +2,14 @@ import { isDrawKind, isPrizeKind, isRecord } from "./preferences";
 import type { CapsuleColor, DrawKind, DrawResult, PrizeKind } from "./types";
 
 export const capsulePalette: Record<CapsuleColor, string> = {
-  gold: "#d4a944",
-  black: "#242923",
-  gray: "#969c98",
-  blue: "#6194b5",
-  orange: "#d28b45",
-  green: "#639263",
-  red: "#bd6953",
-  purple: "#9680ac",
+  gold: "#ffce26",
+  black: "#394965",
+  gray: "#9ccce0",
+  blue: "#299bff",
+  orange: "#ff9026",
+  green: "#25be65",
+  red: "#ff4d5e",
+  purple: "#a65aff",
 };
 
 type PrizeColor = Exclude<CapsuleColor, "gray" | "black">;
@@ -40,7 +40,7 @@ const prizeCatalog: Record<PrizeColor, readonly Prize[]> = {
   ],
 };
 
-const prizeList = Object.values(prizeCatalog).flat();
+export const prizeList = Object.values(prizeCatalog).flat();
 const resultTemplates: Record<DrawKind, Omit<DrawResult, "expiry">> = {
   gold: prizeCatalog.gold[0],
   normal: prizeCatalog.purple[0],
@@ -71,3 +71,16 @@ export function drawForCapsule(color: CapsuleColor): DrawResult {
   const prizes = prizeCatalog[color];
   return normalizeDrawResult(prizes[Math.floor(Math.random() * prizes.length)]);
 }
+export function writePrizeTitle(element: HTMLElement, title: string) {
+  const match = title.trim().match(/^(.+?)\s*([（(][^）)]+[）)])$/u);
+  if (!match) {
+    element.textContent = title;
+    return;
+  }
+  const qualifier = document.createElement("span");
+  qualifier.className = "ticket-qualifier";
+  qualifier.textContent = match[2];
+  qualifier.style.setProperty("--qualifier-fit", `${98 / Array.from(match[2]).length}cqi`);
+  element.replaceChildren(match[1], document.createElement("br"), qualifier);
+}
+

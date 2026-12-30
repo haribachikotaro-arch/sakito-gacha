@@ -1,0 +1,116 @@
+.coin-spotlight {
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+  background: #172b1a08;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity .25s;
+}
+
+body[data-phase=coin] .coin-spotlight,
+body[data-phase=throwing] .coin-spotlight {
+  opacity: 1;
+  visibility: visible;
+}
+
+.coin-token {
+  position: fixed;
+  z-index: 50;
+  width: clamp(142px, 22vmin, 180px);
+  aspect-ratio: 1;
+  padding: 0;
+  border-radius: 50%;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  transform-style: preserve-3d;
+  touch-action: none;
+  transform: translate(-50%, -50%);
+  will-change: transform, left, top;
+}
+
+.coin-shell {
+  position: absolute;
+  inset: 0;
+  display: block;
+  border: 8px solid #8d6427;
+  border-radius: 50%;
+  background: repeating-conic-gradient(#e2b969 0deg 2deg, #9b7029 2deg 4deg);
+  box-shadow: inset 2px 3px 1px #fff0b6, inset -4px -5px 4px #6d4c2090;
+}
+
+.coin-gold { z-index: 2; clip-path: inset(100% 0 0); }
+.coin-ghost { border: 1px solid #202822; background: #e1e8e236; box-shadow: inset 1px 2px 0 #ffffff65; }
+.coin-ghost .coin-face { border-color: #87998b88; background: linear-gradient(135deg,#fff5,#b7c5b51c); box-shadow: inset 2px 3px 5px #fff3; }
+.coin-ghost .coin-face::after { border-color: #84998c88; }
+.coin-ghost .coin-letter { color: #6f8b7b99; text-shadow: 1px 1px 0 #ffffff8a; }
+.coin-ghost .coin-rim-label { color: #6d897da1; }
+
+.coin-stage { position: fixed; inset: 0; z-index: 50; pointer-events: none; }
+.coin-flight-webgl { position: fixed; inset: 0; z-index: 52; pointer-events: none; }
+.coin-flight-webgl canvas { display: block; width: 100%; height: 100%; }
+.coin-token { pointer-events: auto; }
+.coin-token.webgl-active > * { visibility: hidden; }
+.coin-token.is-charged { box-shadow: none; }
+.coin-token.is-charged > .coin-shell { visibility: hidden; }
+.coin-solid, .coin-edge { position: absolute; inset: 0; transform-style: preserve-3d; pointer-events: none; }
+.coin-solid { display: none; }
+.is-charged .coin-solid { display: block; }
+.coin-solid .coin-shell { backface-visibility: hidden; }
+.coin-front { transform: translateZ(12px); }
+.coin-back { transform: rotateY(180deg) translateZ(12px); }
+.coin-edge i { position: absolute; display: block; height: 22px; background: repeating-linear-gradient(90deg,#76521d 0 1px,#f0c66e 1px 3px,#9a6e29 3px 4px); backface-visibility: hidden; }
+.coin-front::after, .coin-back::after { content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none; background: linear-gradient(120deg,transparent 24%,#fff8c05c 44%,transparent 62%); }
+.coin-gesture { position: fixed; z-index: 51; inset: 0; pointer-events: none; }
+.pull-arrow { position: absolute; width:64px; transform:rotate(180deg); transform-origin:50% 50%; overflow:visible; filter:drop-shadow(0 1px 0 #fff8dc80); }
+.pull-arrow-shape { fill:url(#gestureBrass); stroke:#35533d; stroke-width:1.5; stroke-linejoin:round; }
+#gestureLabel { position:absolute; left:0; right:0; min-height:56px; display:grid; place-items:center; padding:8px 16px; color:#214333; background:#fbf6d9b8; border-block:1px solid #284b354d; border-radius:0; font-size:clamp(26px,5.5vw,42px); font-weight:900; line-height:1.2; white-space:nowrap; text-shadow:0 1px 0 #fff9; }
+body.coin-swiping, .coin-gesture, .coin-token {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.coin-token.dragging { animation:none; cursor:grabbing; box-shadow:none; }
+.coin-token.dragging .coin-solid { animation:none; }
+.coin-token.flying { box-shadow: 0 18px 20px #10201660; }
+.coin-face {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  inset: 5%;
+  border: 3px double #b08a44;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 30% 20%, #fff0b0, #e2b45f 42%, #be8b3b 93%);
+  box-shadow: inset -4px -5px 5px #956c3140, inset 3px 4px 5px #fff0b280;
+}
+
+.coin-face::after {
+  content: "";
+  position: absolute;
+  inset: 8%;
+  border: 1px solid #a87d33;
+  border-radius: 50%;
+}
+
+.coin-letter {
+  color: #93702f;
+  font-family: Georgia, serif;
+  font-size: clamp(62px, 10vmin, 82px);
+  font-weight: 700;
+  line-height: 1;
+  text-shadow: 1px 2px 0 #ffe7a4, -1px -1px 0 #84642c;
+  transform: translateY(-7%);
+}
+
+.coin-rim-label {
+  position: absolute;
+  bottom: 10%;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .24em;
+  color: #936b2a;
+}
+
+
+

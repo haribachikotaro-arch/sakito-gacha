@@ -6,25 +6,25 @@ const HEIGHT = 270;
 const STEP = 1 / 60;
 const CAPSULE_COUNT = 18;
 // Keep the existing overall prize rate while splitting misses into two outcomes.
-const COLORS: Array<{ name: CapsuleColor; value: string }> = [
-  { name: "gold", value: "#f2c552" },
-  { name: "gold", value: "#e4c94f" },
-  { name: "purple", value: "#a56de2" },
-  { name: "purple", value: "#8f77cc" },
-  { name: "purple", value: "#c66bb2" },
-  { name: "red", value: "#ee6f79" },
-  { name: "blue", value: "#4b9fe8" },
-  { name: "blue", value: "#42bdd4" },
-  { name: "blue", value: "#6f83e8" },
-  { name: "orange", value: "#f09945" },
-  { name: "orange", value: "#d28b45" },
-  { name: "green", value: "#72b95a" },
-  { name: "green", value: "#22b99d" },
-  { name: "green", value: "#639263" },
-  { name: "gray", value: "#b8c0c0" },
-  { name: "gray", value: "#aeb8b4" },
-  { name: "black", value: "#343837" },
-  { name: "black", value: "#2b302e" },
+export const COLORS: Array<{ name: CapsuleColor; value: string }> = [
+  { name: "gold", value: "#ffce26" },
+  { name: "gold", value: "#ffe13d" },
+  { name: "purple", value: "#a65aff" },
+  { name: "purple", value: "#7961f4" },
+  { name: "purple", value: "#ff59b1" },
+  { name: "red", value: "#ff4d5e" },
+  { name: "blue", value: "#299bff" },
+  { name: "blue", value: "#0acddd" },
+  { name: "blue", value: "#515ff6" },
+  { name: "orange", value: "#ff9526" },
+  { name: "orange", value: "#ff752d" },
+  { name: "green", value: "#7cd536" },
+  { name: "green", value: "#09c7a0" },
+  { name: "green", value: "#25be65" },
+  { name: "gray", value: "#9ccce0" },
+  { name: "gray", value: "#aab7da" },
+  { name: "black", value: "#42537c" },
+  { name: "black", value: "#3e4667" },
 ];
 
 export interface CapsuleBall {
@@ -102,6 +102,7 @@ export class CapsulePile {
     this.resizeObserver = typeof ResizeObserver === "function" ? new ResizeObserver(this.resize) : null;
     if (this.resizeObserver) this.resizeObserver.observe(canvas);
     window.addEventListener("resize", this.resize);
+    canvas.addEventListener("capsules-rendered", this.resize);
     this.resize();
   }
 
@@ -449,7 +450,7 @@ export class CapsulePile {
   }
 
   draw() {
-    if (!this.context || this.destroyed) return;
+    if (!this.context || this.destroyed || this.canvas.closest(".live-machine")) return;
     const ctx = this.context;
     ctx.setTransform(this.canvas.width / WIDTH, 0, 0, this.canvas.height / HEIGHT, 0, 0);
     ctx.clearRect(0, 0, WIDTH, HEIGHT);
@@ -505,9 +506,8 @@ export class CapsulePile {
     ctx.save();
     ctx.translate(ball.x, ball.y);
     ctx.rotate(ball.angle);
-    ctx.shadowColor = "rgba(0,0,0,.28)";
-    ctx.shadowBlur = 5;
-    ctx.shadowOffsetY = 3;
+    ctx.shadowColor = "rgba(22,48,57,.32)";
+    ctx.shadowOffsetY = 2;
     ctx.drawImage(capsuleSkin(ball.color), -r, -r, r * 2, r * 2);
     ctx.shadowColor = "transparent";
     ctx.beginPath();
@@ -526,6 +526,7 @@ export class CapsulePile {
     this.frame = 0;
     if (this.resizeObserver) this.resizeObserver.disconnect();
     window.removeEventListener("resize", this.resize);
+    this.canvas.removeEventListener("capsules-rendered", this.resize);
   }
 }
 

@@ -45,14 +45,17 @@ export interface GachaState {
   refundDue: boolean;
   animations: Set<Animation>;
   request: AbortController | null;
-  autoTurning: boolean;
 }
 
 declare global {
   interface Window {
     SAKITO_DRAW_ENDPOINT?: string;
     SAKITO_INITIAL_POINTS?: number;
+    SAKITO_WEEKLY_REMAINING?: number;
     SAKITO_UNLIMITED_POINTS?: boolean;
+    SAKITO_SINGLE_DRAW_ONLY?: boolean;
+    SAKITO_COLLECTION_URL?: string;
+    SAKITO_SELECTED_DRAW_COUNT?: DrawCount;
     webkitAudioContext?: typeof AudioContext;
   }
 }

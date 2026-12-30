@@ -1,4 +1,4 @@
-# SAKITO ガチャ Rails プロトタイプ
+﻿# SAKITO ガチャ Rails プロトタイプ
 
 このフォルダーだけで起動できる、ガチャ画面のRailsプロトタイプです。Rails 8、Ruby 3.3、SQLiteを使います。ガチャ画面の配信と抽選APIはRailsが担当し、ブラウザー側の演出は同梱済みのファイルを使います。
 
@@ -27,6 +27,9 @@ docker compose up --build
 
 初回は120 ptから始まります。単発は10 pt、10連は100 ptで、残高が100 pt以上のときに10連を選べます。残高と抽選履歴はSQLiteへ保存されます。演出確認で残高を無制限にする場合は、Composeの環境変数 `SAKITO_UNLIMITED_POINTS` に `true` を指定して起動してください。
 
+docker compose up
+
+
 ## 停止とデータ
 
 起動中のターミナルで `Ctrl+C` を押して停止します。別のターミナルから停止する場合は、このフォルダーで実行してください。
@@ -54,6 +57,18 @@ ports:
 
 ## ガチャ画面を編集する場合
 
+### 1回ガチャ専用で起動する
+
+WSLでこのフォルダーから次を実行します。10連ボタンを表示せず、10連の抽選リクエストも拒否します。
+
+```sh
+SAKITO_SINGLE_DRAW_ONLY=true docker compose up --build
+```
+
+通常版へ戻すときは `SAKITO_SINGLE_DRAW_ONLY=false docker compose up` を実行します。
+
+### 画面の配信ファイルを更新する
+
 Railsを起動するだけならNode.jsは不要です。React／Three.jsの画面ソースを変更して配信ファイルを作り直す場合は、親プロジェクトのフロントエンドソースとNode.jsが必要です。
 
 WindowsのPowerShellで、このフォルダーから次を実行すると、画面のJavaScriptとCSSを `public/gacha/` へ反映します。
@@ -63,6 +78,8 @@ WindowsのPowerShellで、このフォルダーから次を実行すると、画
 ```
 
 この処理はNode.jsの `npx esbuild` を使います。画面ソースを変更していない場合は実行不要です。別のPCでこのフォルダーだけを受け取った場合、同梱済みの `public/gacha/` をそのまま配信できます。ソースから再ビルドするには、親プロジェクトを含むリポジトリとNode.jsも用意してください。
+
+Dockerでは `public/gacha/` の更新はブラウザーの再読み込みで反映されます。Railsのコードや設定を変えた場合は `docker compose up --build` でイメージを作り直してください。WindowsとWSLの間でRailsが毎回ソースを走査する負荷を避けるため、Railsのコードはイメージ内から読み込みます。
 
 ## よくある確認
 
@@ -83,3 +100,17 @@ docker compose logs -f web
 ## SAKITO本体との関係
 
 これは本体サイトとは独立した試作用アプリです。ポイント残高と抽選APIはプロトタイプ専用で、本番の認証、ポイント、景品データとは接続していません。本体Railsアプリへ統合する場合は、認証済みユーザーの抽選処理へAPIを接続する必要があります。
+
+### SAKITO に反映する場合
+
+PowerShell でリポジトリのルートから実行します。
+
+```powershell
+.\rails-prototype\build-gacha.ps1 -ForSakito
+```
+
+生成先は `rails-prototype/sakito-build/public/gacha/` です。
+初回移行や構成を再生成する際は、`gacha.js`、CSS 4 ファイル、`components/`、`lib/`、`vendor/` を SAKITO の `public/gacha/` にコピーします。以降の演出編集は SAKITO 側の JavaScript と CSS で行えます。再生成した出力を上書きすると直接編集した内容も置き換わります。
+SAKITO 向けの配色や配置を変更する場合は `rails-prototype/sakito-integration.css` を編集します。
+`-ForSakito` を省略したビルドは単体プロトタイプ向けです。
+

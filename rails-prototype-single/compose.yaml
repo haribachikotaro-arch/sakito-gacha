@@ -1,0 +1,16 @@
+services:
+  web:
+    build: .
+    ports:
+      - "4182:3000"
+    volumes:
+      - ./public/gacha:/app/public/gacha:ro
+      - gacha_data:/app/storage
+    environment:
+      BUNDLE_PATH: /usr/local/bundle
+      RAILS_ENV: development
+      SAKITO_UNLIMITED_POINTS: "${SAKITO_UNLIMITED_POINTS:-false}"
+      SAKITO_SINGLE_DRAW_ONLY: "true"
+
+volumes:
+  gacha_data:

@@ -1,4 +1,5 @@
-export function GachaMachine() {
+export function GachaMachine({ previewCount }: { previewCount?: 1 | 10 } = {}) {
+  const selectedCount = previewCount ?? (typeof window === "undefined" ? undefined : window.SAKITO_SELECTED_DRAW_COUNT);
   return (
     <main className="playground" aria-label="引換券ガチャ">
       <ol className="flow-steps" id="flowSteps" aria-label="ガチャの進行">
@@ -61,15 +62,15 @@ export function GachaMachine() {
       </div>
       <div className="play-controls">
         <p className="status" id="statusText" role="status" aria-live="polite"> </p>
-        <button className="coin-action" id="coinButton" type="button">
-          <span className="small-coin" aria-hidden="true">S</span>
-          <span>1回まわす</span>
-          <span className="button-cost">10 pt</span>
+        <button className={`coin-action${selectedCount === 1 ? " coin-issue-action" : ""}`} id="coinButton" type="button" hidden={selectedCount === 10}>
+          <span className="small-coin" aria-hidden="true" hidden={selectedCount === 1}>S</span>
+          <span>{selectedCount === 1 ? "コインを出す" : "1回まわす"}</span>
+          <span className="button-cost" hidden={selectedCount === 1}>10 pt</span>
         </button>
-        <button className="coin-action batch-action" id="batchButton" type="button" hidden>
-          <span className="small-coin" aria-hidden="true">10</span>
-          <span>10回まわす</span>
-          <span className="button-cost">100 pt</span>
+        <button className={`coin-action batch-action${selectedCount === 10 ? " coin-issue-action" : ""}`} id="batchButton" type="button" hidden>
+          <span className="small-coin" aria-hidden="true" hidden={selectedCount === 10}>10</span>
+          <span>{selectedCount === 10 ? "コインを出す" : "10回まわす"}</span>
+          <span className="button-cost" hidden={selectedCount === 10}>100 pt</span>
         </button>
         <button className="cancel-action" id="cancelCoinButton" type="button" hidden>やめる</button>
       </div>

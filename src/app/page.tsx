@@ -1,5 +1,5 @@
-import { GachaGame } from "@/components/GachaGame";
+import { redirect } from "next/navigation";
 
 export default function HomePage() {
-  return <GachaGame />;
+  redirect("/user/prizes/new");
 }

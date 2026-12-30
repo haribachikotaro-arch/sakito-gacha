@@ -20,6 +20,7 @@ type Listen = <K extends keyof GlobalEventHandlersEventMap>(
 ) => void;
 
 interface CoinFlowOptions {
+  canDraw: (count: DrawCount) => boolean;
   ui: GachaElements;
   state: GachaState;
   audio: Audio;
@@ -39,6 +40,7 @@ interface CoinFlowOptions {
 }
 
 export function createCoinFlow({
+  canDraw,
   ui,
   state,
   audio,
@@ -79,7 +81,7 @@ export function createCoinFlow({
   function dock() {
     return {
       x: coinCenter().x,
-      y: document.documentElement.clientHeight - ui.coinToken.offsetHeight / 2 - 16,
+      y: document.documentElement.clientHeight - ui.coinToken.offsetHeight / 2 - 46,
     };
   }
 
@@ -126,11 +128,11 @@ export function createCoinFlow({
       left: center.x - 32 + "px",
       top: top + "px",
     });
-    const shoulder = length - Math.min(29, length * .55);
+    const tip = length - 5;
+    const head = Math.min(20, length * .38);
+    const trail = length > 60 ? "M32 4 v1 M32 15 v5 M32 31" : "M32 5";
     ui.pullArrowShape.setAttribute("d",
-      "M28 3 H36 V" + (shoulder + 4) + " L48 " + (shoulder - 6) +
-      " L52 " + (shoulder - 1) + " L32 " + (length - 3) +
-      " L12 " + (shoulder - 1) + " L16 " + (shoulder - 6) + " L28 " + (shoulder + 4) + " Z");
+      `${trail} V${tip} M${32-head} ${tip-head} L32 ${tip} l${head} ${-head}`);
   }
 
   function hide() {
@@ -152,7 +154,8 @@ export function createCoinFlow({
   }
 
   async function spawn(count: DrawCount = 1) {
-    if (!canStartRound(state.phase)) return;
+    if (!canStartRound(state.phase) || !canDraw(count)) return;
+    if (count === 10 && window.SAKITO_SINGLE_DRAW_ONLY) return;
     if (!document.querySelector('.coin-flight-webgl[data-webgl-ready="true"]')) {
       toast("3D描画を利用できません。ページを再読み込みしてください。");
       return;
@@ -166,6 +169,7 @@ export function createCoinFlow({
 
     audio.unlock();
     state.drawCount = count;
+    ui.coinToken.querySelectorAll(".coin-letter").forEach(mark => { mark.textContent = String(count); });
     const run = ++state.run;
     ui.settingsPanel.hidden = true;
     ui.settingsButton.setAttribute("aria-expanded", "false");
